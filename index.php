@@ -9206,10 +9206,12 @@ final class SchemaObject {
 	 *  Schema object constructor
 	 *  
 	 *  @param string	$name		Database table name
-	 *  @param string	$without_rowid	Special case
+	 *  @param string	$database	Anchor database
+	 *  @param string	$without_rowid	Special SQLite case
 	 */
 	public function __construct( 
 		public readonly string	$name,
+		public readonly ?string	$database	= null,
 		public readonly ?bool	$without_rowid	= null
 	) {}
 }
@@ -10763,6 +10765,49 @@ class SchemaDiscovery {
 		// Apply table indexes
 		$this->discover_indexes( $table, $ref );
 	}
+}
+
+
+/**
+ *  @class Database installation metadata
+ */
+#[SchemaObject( name : 'schema_meta', database : '*' )]
+#[SchemaIndex( name : 'idx_schema_created', columns : 'created_at' )]
+final class SchemaVersion {
+	
+	#[SchemaField(
+		type		: SchemaType::STRING,
+		is_primary	: true,
+		is_nullable	: false
+	)]
+	public string	$version;
+	
+	#[SchemaCreatedAtField]
+	public string	$created_at;
+	
+	#[SchemaField( type : SchemaType::TEXT )]
+	public ?string	$comments	= null;
+}
+
+/**
+ *  @class Maintenance metadata auto-generated tables and columns
+ */
+#[SchemaObject( name : 'maintenance_meta', database : '*' )]
+#[SchemaIndex( name : 'idx_maintenance_created', columns : 'updated_at' )]
+final class SchemaMaintenanceMeta {
+	
+	#[SchemaAutoPrimaryField]
+	public int	$maintenance_id;
+	
+	#[SchemaUpdatedAtField]
+	public string	$updated_at;
+	
+	#[SchemaField(
+		type		: SchemaType::JSON,
+		is_nullable	: false,
+		default_value	: '{}'
+	)]
+	public string	$settings	= '{}';
 }
 
 
@@ -12531,10 +12576,59 @@ class ErrorHooks {
 
 
 /**
+ *  @class Page caching for full or partial content
+ */
+#[SchemaObject( name : 'cache_pages', database : 'cache' )]
+#[SchemaIndex( name : 'idx_cache_realm_uri', columns : [ 'realm', 'uri' ], is_unique : true )]
+#[SchemaIndex( name : 'idx_cache_created', columns : 'created_at' )]
+#[SchemaIndex( name : 'idx_cache_updated', columns : 'updated_at' )]
+#[SchemaIndex( name : 'idx_cache_expires', columns : 'expires_at', where : 'expires_at IS NOT NULL' )]
+final class CacheTable {
+	#[SchemaAutoPrimaryField]
+	public int	$cache_id;
+	
+	#[SchemaField( type : SchemaType::STRING, is_nullable : false )]
+	public string	$realm;
+	
+	#[SchemaField( type : SchemaType::STRING, is_nullable : false )]
+	public string	$uri;
+	
+	#[SchemaField( type : SchemaType::TEXT )]
+	public ?string	$content	= null;
+	
+	#[SchemaField(
+		type		: SchemaType::BOOLEAN,
+		default_value	: 0,
+		check		: 'value IN ( 0, 1 )'
+	)]
+	public bool	$is_partial	= false;
+	
+	#[SchemaField(
+		type		: SchemaType::INTEGER,
+		default_value	: 200,
+		check		: 'value BETWEEN 100 AND 599'
+	)]
+	public int	$status_code	= 200;
+	
+	#[SchemaJsonField]
+	public string	$dynamic_keys	= '{}';
+	
+	#[SchemaCreatedAtField]
+	public string	$created_at;
+	
+	#[SchemaUpdatedAtField]
+	public string	$updated_at;
+	
+	#[SchemaField( type : SchemaType::DATETIME )]
+	public ?string	$expires_at	= null;
+}
+
+
+/**
  *  @class Quick access cache
  */
 #[HookContainer]
-class CacheHooks {
+class CacheAccess {
 	/**
 	 *  DB SQL
 	 */
@@ -12715,6 +12809,64 @@ class CacheHooks {
 		$key		= $is_partial ? 'cache_partial_written' : 'cache_full_written';
 		$this->insert_cache_db( $params );
 		return $result->with_data( [ $key => true ] );
+	}
+}
+
+
+/**
+ *  @class Syndication feed data builder
+ */
+#[HookContainer]
+class Feeds {
+	#[Hook( name : 'feed.collect', priority : 1 )]
+	public function collect( string $event, HookResult $result, array $args ) : HookResult {
+		$items		= $result->data['feed_items'] ?? [];
+		$items[]	= [
+			'title'		=> $args['title'],
+			'link'		=> $args['link'],
+			'content'	=> $args['content'],
+			'published'	=> $args['published'],
+			'updated'	=> $args['updated']	?? null,
+			'author'	=> $args['author']	?? null,
+			'categories'	=> $args['categories']	?? [],
+			'id'		=> $args['id']		?? null
+		];
+		
+		return $result->with_data( [ 'feed_items' => $items ] );
+	}
+	
+	#[Hook( name : 'feed.meta', priority : 1 )]
+	public function meta( string $event, HookResult $result, array $args ) : HookResult {
+		return $result->with_data( [
+			'feed_meta' => [
+				'title'		=> $args['title'],
+				'description'	=> $args['description'],
+				'link'		=> $args['link'],
+				'lang'		=> $args['lang'] ?? 'en-US'
+			]
+		] );
+	}
+}
+
+
+/**
+ *  @class Syndication display output helper
+ */
+#[HookContainer]
+class FeedRendering {
+	
+	#[Hook( name : 'feed.render', priority : 1 )]
+	public function render( string $event, HookResult $result, array $args ) : HookResult {
+		$meta	= $result->data['feed_meta']	?? [];
+		$items	= $result->data['feed_items']	?? [];
+		$ftype	= $args['type']			?? 'rss';
+		$result	= $result->with_data( [ 'meta'  => $meta, 'items' => $items ] );
+		
+		return match( $ftype ) {
+			'atom'	=> $result->with_template( 'tpl_feed_atom' ),
+			'json'	=> $result->with_template( 'tpl_feed_json' ),
+			default	=> $result->with_template( 'tpl_feed_rss' )
+		};
 	}
 }
 
@@ -12947,64 +13099,6 @@ class PageRendering {
 				]
 			] )
 			->with_template( 'tpl_page' );
-	}
-}
-
-
-/**
- *  @class Syndication feed data builder
- */
-#[HookContainer]
-class Feeds {
-	#[Hook( name : 'feed.collect', priority : 1 )]
-	public function collect( string $event, HookResult $result, array $args ) : HookResult {
-		$items		= $result->data['feed_items'] ?? [];
-		$items[]	= [
-			'title'		=> $args['title'],
-			'link'		=> $args['link'],
-			'content'	=> $args['content'],
-			'published'	=> $args['published'],
-			'updated'	=> $args['updated']	?? null,
-			'author'	=> $args['author']	?? null,
-			'categories'	=> $args['categories']	?? [],
-			'id'		=> $args['id']		?? null
-		];
-		
-		return $result->with_data( [ 'feed_items' => $items ] );
-	}
-	
-	#[Hook( name : 'feed.meta', priority : 1 )]
-	public function meta( string $event, HookResult $result, array $args ) : HookResult {
-		return $result->with_data( [
-			'feed_meta' => [
-				'title'		=> $args['title'],
-				'description'	=> $args['description'],
-				'link'		=> $args['link'],
-				'lang'		=> $args['lang'] ?? 'en-US'
-			]
-		] );
-	}
-}
-
-
-/**
- *  @class Syndication display output helper
- */
-#[HookContainer]
-class FeedRendering {
-	
-	#[Hook( name : 'feed.render', priority : 1 )]
-	public function render( string $event, HookResult $result, array $args ) : HookResult {
-		$meta	= $result->data['feed_meta']	?? [];
-		$items	= $result->data['feed_items']	?? [];
-		$ftype	= $args['type']			?? 'rss';
-		$result	= $result->with_data( [ 'meta'  => $meta, 'items' => $items ] );
-		
-		return match( $ftype ) {
-			'atom'	=> $result->with_template( 'tpl_feed_atom' ),
-			'json'	=> $result->with_template( 'tpl_feed_json' ),
-			default	=> $result->with_template( 'tpl_feed_rss' )
-		};
 	}
 }
 
@@ -13399,8 +13493,7 @@ class PageNavigation {
  *  @class Post, page index, and archive rendering helpers
  */
 #[HookContainer]
-class PostRendering {
-	private readonly string $db_profile;
+class PostRender {
 	
 	public const CSS_CLASSES	= [
 		'block', 'wrap', 'heading', 'heading_wrap', 'title',
@@ -13409,12 +13502,9 @@ class PostRendering {
 	
 	public function __construct(
 		private readonly Config		$config,
-		private readonly Database	$dbh,
 		private readonly Language	$lang,
 		private readonly HookRegistry	$hooks
-	) {
-		$this->db_profile = 'bare';
-	}
+	) {}
 	
 	#[Hook( name : 'post.format', priority : 1 )]
 	public function render( string $event, HookResult $result, array $args ) : HookResult {
@@ -13445,7 +13535,7 @@ class PostRendering {
 		return $result
 			->with_data( [
 				'post_rendered'	=> true,
-				'post'		=> $post,
+				'post'		=> $post, // TODO: HTML formatting
 				'tags'		=> $tags,
 				'classes'	=> Template::extract_classes( $classes, static::CSS_CLASSES )
 			] );
@@ -13474,7 +13564,7 @@ class PostRendering {
  *  @class Content searching hooks
  */
 #[HookContainer]
-class PostSearching {
+class PostSearch {
 	
 	/**
 	 *  Content database profile
@@ -13670,7 +13760,7 @@ class PostSearching {
  *  @class Tagging and sorting events
  */
 #[HookContainer]
-class PostTags {
+class PostTagAccess {
 	
 	private readonly string $db_profile;
 	
@@ -13844,7 +13934,7 @@ class PostTags {
  *  @class Content entry handling
  */
 #[HookContainer]
-class Posts {
+class PostAccess {
 	
 	/**
 	 *  Content database profile
@@ -14208,7 +14298,7 @@ class Posts {
  *  @class Import existing text-file posts into database
  */
 #[HookContainer]
-class PostImporting {
+class PostImport {
 	
 	/**
 	 *  Import constructor
@@ -14617,6 +14707,42 @@ class PostImporting {
 			'import_tags_applied' => true
 		] );
 	}
+}
+
+
+/**
+ *  @class Session storage schema
+ */
+#[SchemaObject( name : 'sessions', database : 'sessions' )]
+#[SchemaIndex( name : 'idx_session_user', columns : 'user_id', where : 'user_id IS NOT NULL' )]
+#[SchemaIndex( name : 'idx_session_ip', columns : 'session_ip', where : 'session_ip IS NOT NULL' )]
+#[SchemaIndex( name : 'idx_session_created', columns : 'created_at' )]
+#[SchemaIndex( name : 'idx_session_updated', columns : 'updated_at' )]
+#[SchemaIndex( name : 'idx_session_expires', columns : 'expires_at', where : 'expires_at IS NOT NULL' )]
+final class SessionTable {
+	#[SchemaField( type : SchemaType::STRING, is_nullable : false, is_primary : true )]
+	public string	$basename;
+	
+	#[SchemaField( type : SchemaType::STRING, is_nullable : false, is_primary : true )]
+	public string	$session_id;
+	
+	#[SchemaField( type : SchemaType::INTEGER )]
+	public ?int	$user_id;
+	
+	#[SchemaField( type : SchemaType::STRING )]
+	public ?string	$session_ip;
+	
+	#[SchemaField( type : SchemaType::TEXT, collate : SchemaCollate::CASE_INSENSITIVE )]
+	public string	$session_data;
+	
+	#[SchemaField( type : SchemaType::DATETIME )]
+	public string	$created_at;
+	
+	#[SchemaField( type : SchemaType::DATETIME )]
+	public string	$updated_at;
+	
+	#[SchemaField( type : SchemaType::DATETIME )]
+	public ?string	$expires_at	= null;
 }
 
 
@@ -17504,12 +17630,12 @@ class ResponseConfig {
 		}
 		
 		// Prepare from hook data or on-demand args
-		$status		= $result->data['response_status']	?? $args['status']	?? 200;
-		$content	= $result->data['response_content']	?? $args['content']	?? null;
-		$is_cached	= $result->data['response_is_cached']	?? $args['is_cached']	?? false;
+		$status		= $result->data['response_status']	?? ( $args['status']	?? 200 );
+		$content	= $result->data['response_content']	?? ( $args['content']	?? null );
+		$is_cached	= $result->data['response_is_cached']	?? ( $args['is_cached']	?? false );
 		
-		$is_feed 	= $result->data['response_is_feed']	?? $args['is_feed']	?? false;
-		$is_xmlrpc	= $result->data['response_is_xmlrpc']	?? $args['is_xmlrpc']	?? false;
+		$is_feed 	= $result->data['response_is_feed']	?? ( $args['is_feed']	?? false );
+		$is_xmlrpc	= $result->data['response_is_xmlrpc']	?? ( $args['is_xmlrpc']	?? false );
 		
 		// Basic flags
 		$is_error	= ( $status >= 400 );
@@ -18202,23 +18328,33 @@ class Bare {
 	#[Route( pattern : '/page{page:page}?', method : 'get' )]
 	#[Route( pattern : '/', method : 'get' )]
 	public function index( array $params ) : HookResult {
-		$dir	= $this->config->setting( 'post_dir', Storage::base() );
-		$limit	= $this->config->setting( 'post_limit', 10 );
 		$page	= ( int ) ( $params['page'] ?? 1 );
 		
 		// Lookup archive posts
-		$result = $this->hooks->run( 'post.index_lookup', true, [ 
+		$result	= $this->hooks->run( 'post.index_lookup', true, [ 
 			'page' => $page
 		] );
 		
-		$posts = $result->data['posts'] ?? [];
+		$posts	= $result->data['posts'] ?? [];
 		if ( !$posts ) {
-			// TODO: Run import
-			// $result	= $this->hooks->run( 'post.import' );
-			return $this->run_404( $path, "No archive entries found for {$path}" );
+			$files	= $this->file_lookup( new \DateTime( 'now' ), $page );
+			if ( !$files ) {
+				return $this->run_404( $path, "No post found for {$path}" ); 
+			}
+			
+			$this->hooks->run( 'post.import', true, [ 'import_files' => $files ] );
+			$result = $this->hooks->run( 'post.index_lookup', true, [ 
+				'page' => $page
+			] );
+			
+			$posts	= $result->data['posts'] ?? [];
+			if ( !$posts ) {
+				return $this->run_404( $path, "No post found for {$path}" );
+			}
 		}
 		
 		foreach ( $posts as &$post ) {
+			// Run formatting on each entry
 			$post = $this->hooks->run( 'post.format', [ 'post' => $post ] )->data['post'] ?? [];
 		}
 		
