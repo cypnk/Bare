@@ -866,7 +866,7 @@ final class Errors {
 				: ( string ) $subject;
 			return "[Method: {$class}::{$method}]";
 		}
-		if ( $val instanceof Closure ) { return '[Closure]'; }
+		if ( $val instanceof \Closure ) { return '[Closure]'; }
 		
 		// Something else?
 		return '[Callable]';
@@ -1850,6 +1850,22 @@ final class Util {
 	}
 	
 	/**
+	 *  Match template {{placholder}} terms with array keys
+	 *  
+	 *  @param array	$vars	Context source data
+	 *  @return array
+	 */
+	private function placeholders( array $vars ) : array {
+		if ( empty( $vars ) ) { return []; }
+		
+		$flat = static::flatten_array( $vars );
+		return \array_combine(
+			\array_map( fn( $key ) => '{{' . $key . '}}', \array_keys( $flat ) ),
+			\array_map( fn( $val ) => \is_scalar( $val ) ? ( string ) $val : '', $flat )
+		);
+	}
+	
+	/**
 	 *  Format a structured array into a URL query section
 	 *  
 	 *  @param array $query Presorted array
@@ -2733,7 +2749,7 @@ final class Sanitize {
 	 *  Clean filename to safe format
 	 *  
 	 *  @param string $name Raw filename
-	 *  @return string
+	 *  @return string|null
 	 */
 	public static function sfilename( string $name ) : string|null {
 		$name	= static::filter( $name ); 
@@ -3092,6 +3108,14 @@ final class Sanitize {
 		return \implode( '; ', $sanitized );
 	}
 	
+	/**
+	 *  Convert node attribute and values to safe node type
+	 *  
+	 *  @param DOMElement	$node		Original DOM element node
+	 *  @param DOMElement	$new_node	New filtered node
+	 *  @param string	$attr		Node attribute
+	 *  @param array	$rule		Filter definition
+	 */
 	public static function attribute( 
 		\DOMElement	$node, 
 		\DOMElement	$new_node, 
@@ -4331,7 +4355,7 @@ final class Logger extends Instance {
 		$uri	= Sanitize::spaces( '' === $request->uri ? 'unknown' : $request->uri );
 		$host	= Sanitize::spaces( '' === $request->host ? 'unknown' : $request->host );
 		$me	= $request->method;
-		$ip	= $request->ip( true );
+		$ip	= $request->ip;
 		
 		$dt	= \gmdate( 'Y-m-d H:i:s' );
 		
@@ -4380,7 +4404,10 @@ final class Request {
 		public readonly array $forwarded,
 		
 		// Context
-		public readonly array $context
+		public readonly array $context,
+		
+		// IP address
+		public readonly string $ip
 	) {}
 }
 
@@ -4484,7 +4511,7 @@ class Response extends Instance {
 	 *  
 	 *  @param int	$ttl	Expiration Time to Live in seconds
 	 */
-	public function set_expires( int $ttl ) {
+	public function set_expires( int $ttl ) : void {
 		$this->headers['Cache-Control']	= "max-age={$ttl}";
 		$this->headers['Expires']	= 
 			\gmdate( 'D, d M Y H:i:s', time() + $ttl ) . ' GMT';
@@ -4741,7 +4768,7 @@ final class FileResponse extends Response {
 		
 		if ( $download ) {
 			$headers["Content-Disposition"] = 
-			"attachment; filename=\"" . \basename( $fpath ) . "\"";
+			"attachment; filename=\"" . \basename( $path ) . "\"";
 		}
 		
 		$this->code	= $headers['status'] ?? 200;
@@ -5751,6 +5778,7 @@ final class Finder {
 	 *  
 	 *  @param string	$src		File source
 	 *  @param array	$fields		Relevant field keys and their labels
+	 *  @return array
 	 */
 	private static function metafields( string $src, ?array $fields = null ) : array {
 		if ( empty( $fields ) ) { return []; } // Nothing to search
@@ -5994,12 +6022,24 @@ class HookResult {
 		return $this->html ?? '';
 	}
 	
+	/**
+	 *  Add metadata to result context
+	 *  
+	 *  @param array	$meta	Execution detail during hook run
+	 *  @return self
+	 */
 	public function add_meta( array $meta ) : self {
 		$clone			= clone $this;
 		$clone->meta		= \array_merge( $this->meta, $meta );
 		return $clone;
 	}
 	
+	/**
+	 *  Add hook context data to result
+	 *  
+	 *  @param array	$data	Trickle down data to subsequent hooks/handlers
+	 *  @return self
+	 */
 	public function add_data( array $data ) : self {
 		$clone			= clone $this;
 		$clone->data		= \array_merge( $this->data, $data );
@@ -6049,6 +6089,7 @@ class HookResult {
 		$clone->data		= \array_merge( $this->data, $stage->data );
 		$clone->meta		= \array_merge( $this->meta, $stage->meta );
 		$clone->fragments	= \array_merge( $this->fragments, $stage->fragments );
+		$clone->errors		= \array_merge( $this->errors, $stage->errors );
 		
 		foreach ( $stage->blocks as $name => $block ) {
 			$clone->blocks[$name] = \array_merge( $this->blocks[$name] ?? [], $block );
@@ -6076,6 +6117,12 @@ class HookHandler {
 		public		int	$priority	= 0
 	) {}
 	
+	/**
+	 *  Hook execution
+	 *  
+	 *  @param string	$event	Hook name (grouped or single)
+	 *  @param array	$args	Singular execution arguments for this hook
+	 */
 	public function call( string $event, HookResult $result, array $args ) : HookResult {
 		return $this->instance->{$this->method}( $event, $result, $args );
 	}
@@ -6086,6 +6133,14 @@ class HookHandler {
  */
 class HookRegistry {
 	
+	/**
+	 *  Registry constructor
+	 *  TODO: Fix potential circular refernce with Template
+	 *  
+	 *  @param Template	$template	Output rendering helper
+	 *  @param array	$handlers	Running hook methods
+	 *  @param array	$output		Collected output from prior executions
+	 */
 	public function __construct(
 		public readonly	Template	$template,
 		private		array		$handlers	= [],
@@ -6157,6 +6212,7 @@ class HookRegistry {
 				$result	= $result->merge( $stage );
 				
 				// The stage had a template?
+				// TODO: Potential circular reference (needs fix in Template)
 				$html	= 
 				( $result->template )
 					? $this->template->parse( $result->template, $result->data )
@@ -6171,10 +6227,13 @@ class HookRegistry {
 				$result = $result->with_html( $html );
 			}
 		}
-
+		
 		// Collected results
 		if ( $is_cached ) { $this->output[$name] = $result; }
 		
+		if ( $is_cached && isset( $this->output[$name] ) ) {
+			return $this->output[$name];
+		}
 		return $result;
 	}
 	
@@ -6787,22 +6846,6 @@ class Template extends Instance {
 	}
 	
 	/**
-	 *  Match template {{placholder}} terms with array keys
-	 *  
-	 *  @param array	$vars	Context source data
-	 *  @return array
-	 */
-	private function placeholders( array $vars ) : array {
-		if ( empty( $vars ) ) { return []; }
-		
-		$flat = Util::flatten_array( $vars );
-		return \array_combine(
-			\array_map( fn( $key ) => '{{' . $key . '}}', \array_keys( $flat ) ),
-			\array_map( fn( $val ) => \is_scalar( $val ) ? ( string ) $val : '', $flat )
-		);
-	}
-	
-	/**
 	 *  Find any included templates files
 	 *  
 	 *  @param string	$template	Raw template data
@@ -7034,6 +7077,7 @@ class Template extends Instance {
 	
 	/**
 	 *  Preload default CSS classes
+	 *  @return array
 	 */
 	private function template_classes() : array {
 		$raw	= 
@@ -7131,7 +7175,7 @@ class Template extends Instance {
 		if ( empty( $includes ) ) {
 			return $this->interpolate(
 				$template,
-				$this->placeholders( $vars )
+				Util::placeholders( $vars )
 			);
 		}
 		
@@ -7161,7 +7205,7 @@ class Template extends Instance {
 		}
 		
 		// Merge partials with user-defined placeholders
-		$merged = \array_merge( $this->placeholders( $vars ), $partials );
+		$merged = \array_merge( Util::placeholders( $vars ), $partials );
 		return $this->interpolate( $template, $merged );
 	}
 	
@@ -7255,6 +7299,13 @@ class Template extends Instance {
 		return $template;
 	}
 	
+	/**
+	 *  Run hook in template with given attributes
+	 *  
+	 *  @param array	$m		Block label or marker
+	 *  @param array	$context	Hook execution context
+	 *  @param bool		$is_block	Caller is a block if true
+	 */
 	private function hook_run( array $m, array $context, bool $is_block ) : string {
 		$name		= $m['name'];
 		$content	= $m['content'] ?? '';
@@ -8329,7 +8380,7 @@ class Format extends Instance {
 /**
  *  Main route attribute
  */
-#[Attribute( Attribute::TARGET_FUNCTION | Attribute::IS_REPEATABLE )]
+#[Attribute( Attribute::TARGET_METHOD | Attribute::TARGET_FUNCTION | Attribute::IS_REPEATABLE )]
 class Route {
 	
 	/**
@@ -11525,6 +11576,8 @@ final class Database extends Instance {
 				foreach ( $config['init_exec'] ?? [] as $cmd ) {
 					$dbh->exec( $cmd );
 				}
+				
+				// TODO: Discover table schema
 				
 				$this->batch_schema(
 					$dbh, 
@@ -14875,58 +14928,64 @@ class SessionCookie {
 		return $request;
 	}
 	
+	/**
+	 *  Resolve cookie parameters
+	 */
+	private function cookie_options(
+		HookResult	$result,
+		array		$args = []
+	) : array {
+		$request = $this->get_request( $result );
+		return [
+			// Only applicable if hosting off a subdirectory
+			'path'		=> 
+			$result->data['cookie_path']
+				?? $args['cookie_path']
+				?? $this->config->setting( 'cookie_path', '/' ),
+			
+			// Custom realm or default to request domain
+			'domain'	=> 
+			$result->data['cookie_domain']
+				?? $args['cookie_domain']
+				?? $request->host_effective,
+			
+			// Always set secure when over TLS
+			'secure' => $result->data['cookie_secure']
+				?? $args['cookie_secure']
+				?? $request->is_tls,
+				
+			// Usually good reasons to make this true, bad resons to make it false
+			'httponly' => true,
+			
+			// This shouldn't be changed unless there's a very good reason
+			'samesite' => $result->data['cookie_samesite']
+				?? $args['cookie_samesite']
+				?? $this->config->setting( 'cookie_samesite', 'Strict' )
+		];
+	}
+	
 	#[Hook( name : 'session.cookie.config', priority : 100 )]
 	public function config( string $event, HookResult $result, array $args ) : HookResult {
-		// Resolve cookie parameters
-		$path		= 
-		$args['cookie_path'] ?? (
-			$result->data['cookie_path'] ?? 
-			$this->config->setting( 'cookie_path', '/' )
-		);
 		
-		// This shouldn't be changed unless there's a very good reason
-		$is_same	=
-		$args['cookie_samesite'] ?? (
-			$result->data['cookie_samesite'] ?? 
-			$this->config->setting( 'cookie_samesite', 'Strict' )
-		);
-		
-		$request	= $result->data['request'] ?? null;
-		
-		// Custom realm or default to request domain
-		$domain		=
-		$args['cookie_domain'] ?? (
-			$result->data['cookie_domain'] ?? 
-			( $request ? $request->host_effective : '' )
-		);
-		
-		// Always set secure when over TLS
-		$is_secure 	=
-		$args['cookie_secure'] ?? (
-			$result->data['cookie_secure'] ?? 
-			( $request ? $request->is_tls : false )
-		);
+		$params = $this->cookie_options( $result, $args );
 		
 		// Apply PHP cookie defaults
-		\session_set_cookie_params( [
-			'path'		=> $path,
-			'domain'	=> $domain,
-			'secure'	=> $is_secure,
-			'httponly'	=> true,
-			'samesite'	=> $is_same
-		] );
+		\session_set_cookie_params(  $params );
 		
 		// Store resolved values for downstream hooks
 		return $result->add_data( [
-			'cookie_path'		=> $path,
-			'cookie_domain'		=> $domain,
-			'cookie_secure'		=> $is_secure,
-			'cookie_samesite'	=> $is_same
+			'cookie_path'		=> $params['path'],
+			'cookie_domain'		=> $params['domain'],
+			'cookie_secure'		=> $params['secure'],
+			'cookie_samesite'	=> $params['samesite']
 		] );
 	}
 	
 	#[Hook( name : 'session.cookie_read', priority : 1 )]
 	public function cookie_init( string $event, HookResult $result, array $args ) : HookResult {
+		
+		$params = $this->cookie_options( $result, $args );
+		
 		// Resolve cookie name
 		$name	= 
 		$args['cookie_name'] ?? ( 
@@ -14939,9 +14998,9 @@ class SessionCookie {
 		
 		// Normalize session ID
 		$session_id = null;
-		if ( $raw && \is_string( $raw ) ) {
-			$session_id = $raw;
-		}
+		$session_id = 
+		( $raw && \is_string( $raw ) && \preg_match('/\A[a-f0-9]{64}\z/i', $raw ) )
+			? $raw	: null;
 		
 		// Resolve basename ( ASCII host )
 		$basename	=
@@ -14953,8 +15012,8 @@ class SessionCookie {
 		// Populate pipeline
 		return $result->add_data( [
 			'cookie_name'	=> $name,
-			'cookie_path'	=> $path,
-			'cookie_domain'	=> $domain,
+			'cookie_path'	=> $params['path'],
+			'cookie_domain'	=> $params['domain'],
 			'basename'	=> $basename,
 			'cookie_raw'	=> $raw,
 			'session_id'	=> $session_id
@@ -14970,14 +15029,13 @@ class SessionCookie {
 			$this->config->setting( 'cookie_name', 'SID' )
 		);
 		
-		$request	= $this->get_request( $result );
+		$params		= $this->cookie_options( $result, $args );
 		
 		// Resolve cookie parameters ( from cookie.config )
-		$path		= $result->data['cookie_path']		?? '/';
-		$domain		= $result->data['cookie_domain']	?? $request->host_effective;
-		$is_secure	= $result->data['cookie_secure']	?? $request->is_tls;
-		$is_same	= $result->data['cookie_samesite']	?? 
-					$this->config->setting( 'cookie_samesite', 'Strict' );
+		$path		= $params['path'];
+		$domain		= $params['domain'];
+		$is_secure	= $params['secure'];
+		$is_same	= $params['samesite'];
 		
 		// Check session ID to write
 		$session_id	= $result->data['session_id'] ?? null;
@@ -14987,7 +15045,8 @@ class SessionCookie {
 		
 		// If invalid, delete cookie
 		if ( $invalid ) {
-			\setcookie( $name, '', [
+			$written = 
+			\setcookie( $name, $session_id, [
 				'expires'	=> time() - 3600,
 				'path'		=> $path,
 				'domain'	=> $domain,
@@ -14996,7 +15055,10 @@ class SessionCookie {
 				'samesite'	=> $is_same
 			] );
 			
-			return $result->add_data( [ 'cookie_written' => false ] );
+			return $result->add_data( [ 
+				'cookie_written'	=> $written, 
+				'cookie_value'		=> $written ? $session_id : null
+			] );
 		}
 		
 		// If no session, nothing to write
@@ -15039,13 +15101,13 @@ class SessionCookie {
 			$this->config->setting( 'cookie_name', 'SID' )
 		);
 		
-		$request	= $this->get_request( $result );
+		$params		= $this->cookie_options( $result, $args );
 		
 		// Resolve cookie parameters (from cookie.config)
-		$path		= $result->data['cookie_path']		?? '/';
-		$domain		= $result->data['cookie_domain']	?? $request->host_ascii;
-		$is_secure	= $result->data['cookie_secure']	?? $request->is_tls;
-		$is_same	= $result->data['cookie_samesite']	?? 'Strict';
+		$path		= $params['path'];
+		$domain		= $params['domain'];
+		$is_secure	= $params['secure'];
+		$is_same	= $params['samesite'];
 		
 		// Delete the cookie
 		\setcookie( $name, '', [
@@ -16782,7 +16844,10 @@ class RequestPhase {
 			forwarded		: $forward,
 			
 			// Context
-			context			: $context
+			context			: $context,
+			
+			// Public IP
+			ip			: $forward['ip_public']
 		);
 		
 		// Global request
