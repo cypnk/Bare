@@ -5949,6 +5949,27 @@ class HookResult {
 	) {}
 	
 	/**
+	 *  Templated execution result render helper
+	 *  
+	 *  @param Template	$engine		Optional new template instance
+	 *  @return self
+	 */
+	public function render_in_place( ?Template $engine = null ) : self {
+		if ( null === $this->template ) { return $this; }
+		$engine ??= Container::instance()->get( Template::class );
+		
+		$this->html	= 
+		$engine->render( $this->template, $this->data );
+		
+		return $this;
+	}
+	
+	public function render( ?Template $engine = null ) : self {
+		$clone		= clone $this;
+		return $clone->render_in_place( $engine );
+	}
+	
+	/**
 	 *  Replace HTML with direct values
 	 *  
 	 *  @param string	$html		Replacement
@@ -5969,12 +5990,7 @@ class HookResult {
 	public function with_template( string $template ) : self {
 		$clone			= clone $this;
 		$clone->template	= $template;
-		$clone->html		= 
-		Container::instance()
-			->get( Template::class )
-			->render( $template, $this->data );
-		
-		return $clone;
+		return $clone->render_in_place();
 	}
 	
 	/**
@@ -6210,13 +6226,9 @@ class HookRegistry {
 			// Merge with previous results
 			if ( null !== $stage && $stage instanceof HookResult ) {
 				$result	= $result->merge( $stage );
+				$result	= $result->render();
 				
-				// The stage had a template?
-				// TODO: Potential circular reference (needs fix in Template)
-				$html	= 
-				( $result->template )
-					? $this->template->parse( $result->template, $result->data )
-					: $result->get_html();
+				$html	= $result->get_html();
 				
 				// Append fragments
 				foreach ( $result->fragments() as $frag ) {
@@ -6587,6 +6599,7 @@ class Template extends Instance {
 	 *  
 	 *  @param array	$classes	Sent class replacements
 	 *  @param array	$keys		Class placeholder keys
+	 *  @return array
 	 */
 	public static function extract_classes( array $classes, array $keys ) : array {
 		$out	= [];
@@ -6685,8 +6698,9 @@ class Template extends Instance {
 	/**
 	 *  Match node type to registered resolver
 	 *  
-	 *  @param string	$template 	Raw template data
+	 *  @param string	$template	Raw template data
 	 *  @param array	$resolvers	List of type-keyed registered resolvers
+	 *  @param array	$context	Data payload context
 	 *  @return string
 	 */
 	public function resolve_nodes( 
@@ -6989,10 +7003,10 @@ class Template extends Instance {
 	/**
 	 *  Load template file
 	 *  
-	 *  @param string	$path	Relative path for loading template
-	 *  @param string	$theme	Optional theme directory, relative to '/themes/'
-	 *  @param string	$root	Optional template root,
-	 *  				defaults to '/views/' relative to TEMPLATE_DIR or __DIR__
+	 *  @param string	$path		Relative path for loading template
+	 *  @param string	$theme		Optional theme directory, relative to '/themes/'
+	 *  @param string	$root		Optional template root,
+	 *  					defaults to '/views/' relative to TEMPLATE_DIR or __DIR__
 	 *  @return string
 	 */
 	private function load( 
@@ -7153,7 +7167,7 @@ class Template extends Instance {
 	/**
 	 *  Partial/Fragment template loading helper
 	 *  
-	 *  @param string	$template 	Raw template data
+	 *  @param string	$template	Raw template data
 	 *  @param array	$vars		Content data
 	 *  @param int		$depth		Maximum include depth, defaults to 5
 	 *  @param array	$seen		Current list of templates already processing
@@ -7212,7 +7226,7 @@ class Template extends Instance {
 	/**
 	 *  On-template logic parser
 	 *  
-	 *  @param string	$template 	Raw template data
+	 *  @param string	$template	Raw template data
 	 *  @param array	$context	Processed data context
 	 *  @param bool		$case_flag	Case sensitivity flag, defaults to false (insensitive)
 	 *  @return string
@@ -7262,7 +7276,7 @@ class Template extends Instance {
 	/**
 	 *  Parse on-template rendering loops
 	 *  
-	 *  @param string	$template 	Raw template data
+	 *  @param string	$template	Raw template data
 	 *  @param array	$context	Processed data context
 	 *  @param bool		$case_flag	Case sensitivity flag, defaults to false (insensitive)
 	 *  @return string
@@ -7317,7 +7331,7 @@ class Template extends Instance {
 			'params'	=> $params 
 		] );
 		
-		$html		= 
+		$html	= 
 		( null !== $result->html )
 			? $result->html
 			: ( $is_block ? $content : '' );
@@ -7364,7 +7378,7 @@ class Template extends Instance {
 	/**
 	 *  Template parsing entry point
 	 *  
-	 *  @param string	$template 	Raw template data
+	 *  @param string	$template	Raw template data
 	 *  @param array	$context	Processed data context
 	 *  @param bool		$case_flag	Case sensitivity flag, defaults to false (insensitive)
 	 *  @return string			Fully parsed template
