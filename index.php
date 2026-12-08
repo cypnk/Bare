@@ -11,6 +11,11 @@
  */
 
 /**
+ *  Current directory
+ */
+define( 'ROOT',		\dirname( __DIR__ ) . \DIRECTORY_SEPARATOR );
+
+/**
  *  Relative path based on current file location.
  */
 define( 'PATH',		\realpath( \dirname( __FILE__ ) ) . \DIRECTORY_SEPARATOR );
@@ -20,14 +25,14 @@ define( 'PATH',		\realpath( \dirname( __FILE__ ) ) . \DIRECTORY_SEPARATOR );
 // Main storage directory. Must be writable.
 // *nix		: chmod -R 0755 /path/to/cache
 // macOS	: chmod -R a-x,u=rwX,go=rX /path/to/cache
-define( 'STORAGE_DIR',	PATH . 'cache' . \DIRECTORY_SEPARATOR );
+define( 'STORAGE_DIR',	ROOT . 'cache' . \DIRECTORY_SEPARATOR );
 // Use this instead if you keep the cache outside the web root.
 // define( 'STORAGE_DIR',	\realpath( \dirname( __FILE__, 2 ) ) . \DIRECTORY_SEPARATOR . 'cache' . \DIRECTORY_SEPARATOR );
 
 // Non-writable folder to serve static files. Must be readable.
 // *nix		: chmod -R 0644 /path/to/assets
 // macOS	: chmod -R a-x,u=rw,go=r /path/to/assets
-define( 'ASSET_DIR', PATH . 'assets' . \DIRECTORY_SEPARATOR );
+define( 'ASSET_DIR',	ROOT . 'assets' . \DIRECTORY_SEPARATOR );
 // Use this instead if you keep static files outside the web root.
 // define( 'ASSET_DIR',	\realpath( \dirname( __FILE__, 2 ) ) . \DIRECTORY_SEPARATOR . 'assets' . \DIRECTORY_SEPARATOR );
 
@@ -830,6 +835,169 @@ abstract class Instance {
 	}
 }
 
+
+/**
+ *  @class Runtime configuration getter
+ */
+final class Environment {
+	
+	/**
+	 *  List of required and optional libraries
+	 */
+	const FUNCTIONS	= [
+		'required' => [
+			'libxml_clear_errors'	=> 'libxml',
+			'mime_content_type'	=> 'fileinfo',
+			'mb_strlen'		=> 'mbstring'
+		],
+		'optional' => [ 
+			'normalizer_normalize'	=> 'intl',
+			'imagecreatetruecolor'	=> 'GD',
+			'mail'			=> 'mail'
+		]
+	];
+	
+	/**
+	 *  @var array<string, array> List of missing functions and associated libraries
+	 */
+	private static array $missing;
+	
+	/**
+	 *  @var bool This is running in DEBUG_MODE set to true
+	 */
+	private static bool $debug_mode;
+
+	/**
+	 *  @var bool PDO with SQLite is available
+	 */
+	private static bool $has_pdo;
+	
+	/**
+	 *  @var string Application root
+	 */
+	private static string $root_dir;
+	
+	/**
+	 *  @var string Main writable directory
+	 */
+	private static string $storage_dir;
+	
+	/**
+	 *  @var string Main serving directory for static assets
+	 */
+	private static string $asset_dir;
+	
+	/**
+	 *  @var string Startup sequence data logging file
+	 */
+	private static string $startup_log;
+	
+	/**
+	 *  @var string Page visit access log
+	 */
+	private static string $access_log;
+	
+	/**
+	 *  Constant value by string
+	 */
+	private static function get_constant( string $name, mixed $default = null ) : mixed {
+		return \defined( $name ) ? \constant( $name ) : $default;
+	}
+	
+	/**
+	 *  Consistent trailing slash
+	 */
+	private static function normalize_path( string $path ) : string {
+		return \rtrim( $path, '\\/' ) . \DIRECTORY_SEPARATOR;
+	}
+	
+	private static function root_dir() : string {
+		static::$root_dir ??= static::normalize_path( ROOT );
+		return static::$root_dir;
+	}
+	
+	public static function storage_dir() : string {
+		static::$storage_dir ??= static::normalize_path( 
+			( string ) static::get_constant( 
+			'STORAGE_DIR', 
+			static::root_dir() . 'data' 
+		) );
+		
+		return static::$storage_dir;
+	}
+	
+	public static function asset_dir() : string {
+		static::$asset_dir ??= static::normalize_path( 
+			( string ) static::get_constant( 
+			'ASSET_DIR', 
+			static::root_dir() . 'assets'
+		) );
+		
+		return static::$asset_dir;
+	}
+	
+	public static function startup_log() : string {
+		static::$startup_log ??= \defined( 'STARTUP_LOG' ) 
+			? ( string ) \constant( 'STARTUP_LOG' )
+			: static::storage_dir() . 'startup.log';
+		
+		return static::$startup_log;
+	}
+	
+	public static function access_log() : string {
+		static::$access_log ??= \defined( 'ACCESS_LOG' )
+			? ( string ) \constant( 'ACCESS_LOG' )
+			: static::storage_dir() . 'access.log';
+		
+		return static::$access_log;
+	}
+	
+	public static function debug_mode() : bool {
+		static::$debug_mode ??= \defined( 'DEBUG_MODE' ) ? 
+			( bool ) \constant( 'DEBUG_MODE' ) 
+			: false;
+		
+		return static::$debug_mode;
+	}
+	
+	/**
+	 *  Check if PDO is loaded and SQLite is available (most common configuration)
+	 */
+	public static function has_pdo_sqlite() : bool {
+		static::$has_pdo ??= 
+		\extension_loaded( 'pdo' ) && 
+			\in_array( 'sqlite', \PDO::getAvailableDrivers(), true );
+		
+		return static::$has_pdo;
+	}
+	
+	/**
+	 *  Check if script was called via command line
+	 */
+	public static function is_cli() : bool { return 'cli' === \PHP_SAPI; }
+	
+	/**
+	 *  Function and associated library checker
+	 *  
+	 *  @return array
+	 */
+	public static function missing_libs() : array {
+		if ( isset( static::$missing ) ) { return static::$missing; }
+		
+		static::$missing	= [ 'required' => [], 'optional' => [] ];
+		foreach ( static::FUNCTIONS['required'] as $f => $name ) {
+			if ( !\function_exists( $f ) ) { static::$missing['required'][] = $name; }
+		}
+		
+		foreach ( static::FUNCTIONS['optional'] as $f => $name ) {
+			if ( !\function_exists( $f ) ) { static::$missing['optional'][] = $name; }
+		}
+		
+		return static::$missing;
+	}
+}
+
+
 /**
  *  @class Errors and messaging
  */
@@ -838,12 +1006,12 @@ final class Errors {
 	public function __construct() {}
 	
 	/**
-	 *  @param array $data	Raw context $data
+	 *  @param array	$data	Raw context $data
 	 *  @return string
 	 */
 	public static function encode( array $data ) : string {
 		return \json_encode( 
-			data, 
+			$data, 
 			\JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES 
 		) ?: '{}';
 	}
@@ -907,7 +1075,10 @@ final class Errors {
 		\error_reporting( \E_ALL );
 		
 		$prev_handler	= 
-		\set_error_handler( function( $severity, $message, $file, $line ) {
+		\set_error_handler( function( $severity, $message, $file, $line ) : bool {
+			// Fallthrough if supressesd
+			if ( !( \error_reporting() & $severity ) ) { return false; }
+			
 			throw new 
 			\ErrorException( $message, 0, $severity, $file, $line );
 		} );
@@ -954,12 +1125,23 @@ final class Errors {
 	/**
 	 *  Generic user-facing error page
 	 */
-	public static function end_page( int $code = 500 ) : never {
-		\ob_end_clean();
-		\http_response_code( $code );
-		\header( 'Content-Type: text/html; charset=utf-8' );
+	public static function end_page( int $code = 500, ?string $msg = null ) : never {
+		while ( \ob_get_level() > 0 ) { \ob_end_clean(); }
 		
-		$msg = match( true ) {
+		// Command line error? Do nothing else, but exit
+		if ( 'cli' === \PHP_SAPI ) { 
+			\fwrite( \STDERR, ( $msg ?? 'Application error' ) . \PHP_EOL );
+			exit( 1 ); 
+		}
+		
+		// Web error
+		if ( !\headers_sent() ) {
+			\http_response_code( $code );
+			\header( 'Content-Type: text/html; charset=utf-8' );
+		}
+		
+		$msg	??= 
+		match( $code ) {
 			400		=> 'Invalid request',
 			401, 403	=> 'Access denied',
 			404		=> 'Page not found',
@@ -967,7 +1149,7 @@ final class Errors {
 			default		=>
 			'An unexpected error occurred. Please try again later.'
 		};
-		die( $msg );
+		exit( \htmlspecialchars( $msg, \ENT_QUOTES | \ENT_SUBSTITUTE, 'UTF-8' ) );
 	}
 	
 	/**
@@ -1005,6 +1187,87 @@ final class Errors {
 		
 		\error_log( $log );
 		static::end_page( 500 );
+	}
+}
+
+
+/**
+ *  @class Application startup preparation
+ */
+final class Startup {
+	
+	/**
+	 *  @var bool Run startup sequence in debug mode if true
+	 */
+	private readonly	bool	$debug_mode;
+	
+	public function __construct( private readonly Errors $errors ) {
+		$this->debug_mode = Environment::debug_mode();
+	}
+	
+	/**
+	 *  Runtime prerequisites and directory settings checks 
+	 */
+	private function sanity() : void {
+		$err		= [];
+		$storage	= Environment::storage_dir();
+		$assets		= Environment::asset_dir();
+		foreach ( [ $storage, $assets ] as $dir ) {
+			if ( !\is_dir( $dir ) || !\is_readable( $dir ) ) {
+				$err[] = "Invalid or inaccessible directory, {$dir}";
+				continue;
+			}
+			
+			if ( !\is_writable( $storage ) ) {
+				$err[] = "Storage directory exists, but is not writable";
+			}
+		}
+		
+		$missing	= Environment::missing_libs();
+		
+		if ( !empty( $missing['required'] ) ) {
+			$miss	= \implode( ', ', $missing['required'] );
+			$err[]	= "Required extension(s) '{$miss}' missing";
+		}
+		
+		if ( !Environment::has_pdo_sqlite() ) {
+			$err[] = 'PDO SQLite driver is not installed or enabled';
+		}
+		
+		if ( $this->debug_mode && !empty( $missing['optional'] ) ) {
+			$this->errors->trace( 'Optional extensions missing', [ 
+				'functions' => \implode( ', ', $missing['optional'] )
+			] );
+		}
+		
+		if ( empty( $err ) ) { return; }
+		
+		throw new
+		\RuntimeException( "The following errors have occured: " . \implode( '. ', $err ) );
+	}
+	
+	/**
+	 *  Prepare background environment, clear buffers and set exception handling
+	 */
+	public function initialize() : void {
+		// Core runs on UTC
+		\date_default_timezone_set( 'UTC' );
+		
+		// Clear buffers
+		while ( \ob_get_level() > 0 ) { \ob_end_clean(); }
+		
+		// Errors class handles exceptions
+		\set_exception_handler( [ $this->errors, 'handler' ] );
+		
+		$this->sanity();
+		
+		if ( $this->debug_mode ) { 
+			$this->errors->trace( 'Startup', [
+				'method'	=> $_SERVER['REQUEST_METHOD'] ?? 'unknown',
+				'uri'		=> $_SERVER['REQUEST_URI'] ?? '/',
+				'is_cli'	=> Environment::is_cli(),
+			] );
+		}
 	}
 }
 
@@ -3705,10 +3968,8 @@ final class Storage {
 			return $options['storage_dir'];
 		}
 		
-		if ( \defined( 'STORAGE_DIR' ) ) { 
-			$sdir		= \constant( 'STORAGE_DIR' );
-			$storage_dir	= \rtrim( $sdir, '\\/' ) . \DIRECTORY_SEPARATOR; 
-			
+		$storage_dir	= Environment::storage_dir();
+		if ( !empty( $storage_dir ) ) {
 			static::options( [ 'storage_dir' => $storage_dir ] );
 			return $storage_dir;
 		}
@@ -3716,7 +3977,7 @@ final class Storage {
 		$env_storage	= \getenv( 'STORAGE_DIR' );
 		$storage	= ( $env_storage && \is_writable( $env_storage ) )
 			? $env_storage
-			: static::find_writable( __DIR__, $dirs );
+			: static::find_writable( Environment::root_dir(), $dirs );
 		
 		if ( empty( $storage ) ) {
 			$dlist	= \implode( ', ', $dirs );
@@ -4351,7 +4612,7 @@ final class Logger extends Instance {
 			: 'visitors.log';
 		
 		$msg	= $this->format_context( $context );
-		$ua	= Sanitize::spaces( '' === $request->ua() ? 'unknown' : $request->ua() );
+		$ua	= Sanitize::spaces( $request->headers_raw['USER_AGENT'] ?? 'unknown' );
 		$uri	= Sanitize::spaces( '' === $request->uri ? 'unknown' : $request->uri );
 		$host	= Sanitize::spaces( '' === $request->host ? 'unknown' : $request->host );
 		$me	= $request->method;
@@ -4371,8 +4632,27 @@ final class Logger extends Instance {
 final class Request {
 	
 	/**
-	 *  @param string	$id 		Unique sortable identifier
-	 *  @param string	$timestamp	ISO 8601 format timestamp
+	 *  Request contstructor
+	 *  
+	 *  @param string	$id 			Unique sortable identifier
+	 *  @param string	$timestamp		ISO 8601 format timestamp
+	 *  @param string	$method			Raw sent method
+	 *  @param string	$method_effective	Application overridden method
+	 *  @param string	$host			Raw host name
+	 *  @param string	$host_forwarded		Processed host from forwarded data
+	 *  @param string	$host_effective		Forwarded host or raw host as sent
+	 *  @param string	$host_intended		Sanitized host from $host_effective
+	 *  @param string	$host_ascii		Unicode to ASCII formatted host
+	 *  @param string	$scheme			http, https etc...
+	 *  @param string	$origin			Formatted as scheme://host:port
+	 *  @param string	$uri			Raw request URI
+	 *  @param string	$query			Trailing querystring
+	 *  @param string	$url			Full URL in origin/uri?querystring format
+	 *  @param array	$headers_raw		Raw headers as sent by the visitor
+	 *  @param array	$headers_semantic	Processed or passed headers
+	 *  @param array	$forwarded		Proxy forwarded data including host and raw IP,
+	 *  @param array	$context		Construction context passed along to handlers,
+	 *  @param string	$ip			Extracted and validated IP from forwarded data
 	 */
 	public function __construct(
 		public readonly string $id,
@@ -6053,7 +6333,7 @@ class HookResult {
 	/**
 	 *  Add hook context data to result
 	 *  
-	 *  @param array	$data	Trickle down data to subsequent hooks/handlers
+	 *  @param array	$data		Trickle down data to subsequent hooks/handlers
 	 *  @return self
 	 */
 	public function add_data( array $data ) : self {
@@ -6151,14 +6431,11 @@ class HookRegistry {
 	
 	/**
 	 *  Registry constructor
-	 *  TODO: Fix potential circular refernce with Template
 	 *  
-	 *  @param Template	$template	Output rendering helper
 	 *  @param array	$handlers	Running hook methods
 	 *  @param array	$output		Collected output from prior executions
 	 */
 	public function __construct(
-		public readonly	Template	$template,
 		private		array		$handlers	= [],
 		private		array		$output		= []
 	) {}
@@ -17148,7 +17425,7 @@ class StaticResponseConfig {
 		$path		= $probe['path_hint'];
 		
 		// Try core static file directory first
-		$base		= Text::slash_path( \ASSET_DIR, true );
+		$base		= Text::slash_path( Environment::asset_dir(), true );
 		$fpath		= $base . $path;
 		
 		if ( \file_exists( $fpath ) ) {
@@ -17249,18 +17526,19 @@ class StaticResponseConfig {
 	 */
 	#[Hook( name : 'request.static.cache', priority : 60 )]
 	public function cache( string $event, HookResult $result, array $args ) : HookResult {
-		$probe	= $result->data['request_static'] ?? null;
+		$probe		= $result->data['request_static'] ?? null;
 		if ( !$probe ) { return $result; }
 		
-		$path	= $result->data['static_resolved'] ?? null;
+		$path		= $result->data['static_resolved'] ?? null;
 		if ( !$path ) { return $result; }
 		
-		$meta	= $probe['static_meta'];
+		$meta		= $probe['static_meta'];
 		
 		// Force no caching for web content
 		// TODO: Make this runtime editable via hooks/plugins
-		$webdir	= $this->config->setting( 'webcache', 'webcache' );
-		if ( \str_starts_with( $path, ASSET_DIR . $webdir ) ) { 
+		$webdir		= $this->config->setting( 'webcache', 'webcache' );
+		$asset_dir	= Environment::asset_dir();
+		if ( \str_starts_with( $path, $asset_dir . $webdir ) ) { 
 			$meta['etag']		= 'W/' . $meta['etag'];
 			$meta['cache_control']	= 'no-store';
 		}
