@@ -4632,18 +4632,45 @@ final class Logger extends Instance {
 final class Request {
 	
 	/**
+	 *  Maximum input read chunk size
+	 */
+	private const MAX_CHUNK		= 8192;
+	
+	/**
+	 *  Max post handling size
+	 */
+	private const MAX_POST		= 5242880;
+	
+	/**
+	 *  File field keys
+	 */
+	private const FILE_FIELDS	= 
+	[ 'name', 'type', 'tmp_name', 'error', 'size', 'full_path' ];
+	
+	/**
+	 *  @var false|string Input stream body
+	 */
+	private mixed $body;
+	
+	/**
+	 *  @var array Uploads
+	 */
+	private array $files;
+	
+	/**
 	 *  Request contstructor
 	 *  
-	 *  @param string	$id 			Unique sortable identifier
+	 *  @param string	$id			Unique sortable identifier
 	 *  @param string	$timestamp		ISO 8601 format timestamp
 	 *  @param string	$method			Raw sent method
 	 *  @param string	$method_effective	Application overridden method
-	 *  @param string	$host			Raw host name
+	 *  @param string	$host_raw		Raw host name
 	 *  @param string	$host_forwarded		Processed host from forwarded data
 	 *  @param string	$host_effective		Forwarded host or raw host as sent
 	 *  @param string	$host_intended		Sanitized host from $host_effective
 	 *  @param string	$host_ascii		Unicode to ASCII formatted host
 	 *  @param string	$scheme			http, https etc...
+	 *  @param string	$protocol		1.0, 1.1 etc...
 	 *  @param string	$origin			Formatted as scheme://host:port
 	 *  @param string	$uri			Raw request URI
 	 *  @param string	$query			Trailing querystring
@@ -4655,40 +4682,150 @@ final class Request {
 	 *  @param string	$ip			Extracted and validated IP from forwarded data
 	 */
 	public function __construct(
-		public readonly string $id,
-		public readonly string $timestamp,
+		public readonly string	$id,
+		public readonly string	$timestamp,
 		
 		// Method
-		public readonly string $method,
-		public readonly string $method_effective,
+		public readonly string	$method,
+		public readonly string	$method_effective,
 		
 		// Host
-		public readonly string $host_raw,
-		public readonly ?string $host_forwarded,
-		public readonly string $host_effective,
-		public readonly string $host_intended,
-		public readonly string $host_ascii,
+		public readonly string	$host_raw,
+		public readonly ?string	$host_forwarded,
+		public readonly string	$host_effective,
+		public readonly string	$host_intended,
+		public readonly string	$host_ascii,
 		
 		// URL components
-		public readonly string $scheme,
-		public readonly string $origin,
-		public readonly string $uri,
-		public readonly string $query,
-		public readonly string $url,
+		public readonly string	$scheme,
+		public readonly string	$protocol,
+		public readonly string	$origin,
+		public readonly string	$uri,
+		public readonly string	$query,
+		public readonly string	$url,
 		
 		// Headers
-		public readonly array $headers_raw,
-		public readonly array $headers_semantic,
+		public readonly array	$headers_raw,
+		public readonly array	$headers_semantic,
 		
 		// Forwarded
-		public readonly array $forwarded,
+		public readonly array	$forwarded,
 		
 		// Context
-		public readonly array $context,
+		public readonly array	$context,
 		
-		// IP address
-		public readonly string $ip
+		// IP Address
+		public readonly string	$ip
 	) {}
+	
+	private function read_input() : string|false {
+		$src	= \fopen( 'php://input', 'r' );
+		if ( false === $src ) { return false; }
+		
+		try {
+			$data	= '';
+			$size	= 0;
+			
+			while( !\feof( $src ) ) {
+				$buf	= \min( static::MAX_CHUNK, static::MAX_POST - $size + 1 );
+				$chunk	= \fread( $src, $buf );
+				
+				if ( false === $chunk ) { return false; }
+				
+				if ( '' === $chunk ) {
+					if ( !\feof( $src ) ) { return false; }
+					break;
+				}
+				$size	+= \strlen( $chunk );
+				
+				// Abort on exceeding max input
+				if ( $size > static::MAX_POST ) { return false; }
+				
+				$data .= $chunk;
+				unset( $chunk );
+			}
+		} finally {
+			\fclose( $src );
+		}
+		
+		return $data;
+	}
+	
+	/**
+	 *  Process file submissions into a consistent array
+	 */
+	private function read_files() : array {
+		
+		if ( empty( $_FILES ) ) { return []; }
+		
+		$fields		= self::FILE_FIELDS;
+		$normalize	= 
+		static function( array $file ) use ( &$normalize, $fields ) : array {
+			$out = [];
+			foreach ( $file['name'] as $key => $value ) {
+				if ( \is_array( $value ) ) {
+					$child	= [];
+					foreach ( $fields as $field ) {
+						$child[$field]	= $file[$field][$key] ?? [];
+					}
+					$out[$key] = $normalize( $child );
+				} else {
+					foreach ( $fields as $field ) {
+						$out[$key][$field] = $file[$field][$key] ?? null;
+					}
+				}
+			}
+			return $out;
+		};
+		
+		$out = [];
+		foreach ( $_FILES as $key => $file ) {
+			// Multiples
+			if ( isset( $file['name'] ) && \is_array( $file['name'] ) ) {
+				$out[$key] = $normalize( $file );
+			// Single
+			} else { $out[$key] = $file; }
+		}
+		
+		return $out;
+	}
+	
+	/**
+	 *  One-time set current request body
+	 *  
+	 *  @param mixed	$value	Recommend setting this to be small
+	 */
+	public function set_body( mixed $value ) : void {
+		// Write once
+		if ( isset( $this->body ) ) {
+			throw new 
+			\RuntimeException( 'Unable to overwrite request body' );
+		}
+		
+		$this->body = 
+		match ( true ) { 
+			\is_object( $value ), 
+			\is_array( $value )	=> '',
+			\is_bool( $value )	=> $value,
+			default			=> ( string ) $value
+		};
+	}
+	
+	/**
+	 *  Get request body, if set
+	 */
+	public function get_body() : mixed {
+		$this->body ??= $this->read_input();
+		return $this->body;
+	}
+	
+	/**
+	 *  Get any file submissions
+	 */
+	public function get_files() : array {
+		$this->files ??= $this->read_files();
+		return $this->files;
+	}
 }
 
 
@@ -4696,6 +4833,52 @@ final class Request {
  *  @class Response and output handling
  */
 class Response extends Instance {
+	
+	/**
+	 *  Currently supported responses
+	 *  TODO: Get this from config.json
+	 */
+	private const array STATUS_REASONS = [
+		200 => 'OK',
+		201 => 'Created',
+		202 => 'Accepted',
+		204 => 'No Content',
+		205 => 'Reset Content',
+		206 => 'Partial Content',
+		
+		301 => 'Moved Permanently',
+		302 => 'Found',
+		303 => 'See Other',
+		304 => 'Not Modified',
+		
+		400 => 'Bad Request',
+		401 => 'Unauthorized',
+		403 => 'Forbidden',
+		404 => 'Not Found',
+		405 => 'Method Not Allowed',
+		409 => 'Conflict',
+		410 => 'Gone',
+		413 => 'Content Too Large',
+		414 => 'URI Too Long',
+		415 => 'Unsupported Media Type',
+		416 => 'Range Not Satisfiable',
+		422 => 'Unprocessable Content',
+		429 => 'Too Many Requests',
+		
+		500 => 'Internal Server Error',
+		501 => 'Not Implemented',
+		502 => 'Bad Gateway',
+		503 => 'Service Unavailable',
+		504 => 'Gateway Timeout',
+		507 => 'Insufficient Storage'
+	];
+	
+	/**
+	 *  Supported HTTP methods
+	 */
+	private const DEFAULT_ALLOWED	= 
+	[ 'OPTIONS', 'GET', 'HEAD', 'POST', 'PUT', 'DELETE' ];
+	
 	
 	/**
 	 *  Core response class
@@ -4716,6 +4899,14 @@ class Response extends Instance {
 		public		mixed	$body		= null
 	) {}
 	
+	/**
+	 * Create a new request instance
+	 *  
+	 *  @param Container	$container	Optional class container
+	 *  @param int		$code		Optional HTTP Status code, defaults to 200
+	 *  @param array	$headers	Default set of HTTP response headers
+	 *  @param mixed	$body		Optional response body
+	 */
 	public static function create(
 		?Container	$container	= null,
 		?int		$code		= null,
@@ -4737,46 +4928,23 @@ class Response extends Instance {
 	 *  @param array	$allow		Optional allow header values
 	 */
 	public function status( ?array $allow = null ) : void {
-		static $green	= [
-			200, 201, 202, 204, 205, 206, 
-			300, 301, 302, 303, 304,
-			400, 401, 403, 404, 405, 406, 407, 409, 410, 411, 412, 
-				413, 414, 415,
-				500, 501
-		];
-		
-		static	$custom	= [
-			416	=> 'Range Not Satisfiable',
-			422	=> 'Unprocessable Entity',
-			425	=> 'Too Early',
-			429	=> 'Too Many Requests',
-			431	=> 'Request Header Fields Too Large',
-			503	=> 'Service Unavailable',
-		];
-		
-		if ( \in_array( $this->code, $green, true ) ) {
-			if ( $this->code == 405 ) {
-				$allow	??= [ 'OPTIONS', 'GET', 'HEAD', 'POST' ];
-				$vals	= 
-				\implode( ', ', \array_unique( 
-					\array_map( 'strtoupper', $allow ) 
-				) );
-				$this->headers['Allow'] = $vals;
-			}
-			
-			return;
+		$msg	= static::STATUS_REASONS[$this->code] ?? null;
+		if ( $this->code < 100 || $this->code > 599 || null === $msg ) {
+			throw new 
+			\InvalidArgumentException( "Code {$this->code} unsupported" );
 		}
 		
-		// Special cases
-		if ( isset( $custom[$this->code] ) ) {
-			$prot	= $this->request->protocol;
-			$msg	= $custom[$this->code];
-			$this->headers['Status'] = "HTTP/{$prot} {$this->code} {$msg}";
-			return;
+		$prot	= $this->request->protocol;
+		$this->headers['Status'] = "HTTP/{$prot} {$this->code} {$msg}";
+		if ( $this->code == 405 ) {
+			$allow	??= 
+			$this->config->setting( 'http_supported', static::DEFAULT_ALLOWED, 'array' );
+			$vals	= 
+			\implode( ', ', \array_unique( 
+				\array_map( 'strtoupper', $allow ) 
+			) );
+			$this->headers['Allow'] = $vals;
 		}
-		
-		throw new 
-		\InvalidArgumentException( "Code {$this->code} unsupported" );
 	}
 	
 	/**
@@ -4786,13 +4954,47 @@ class Response extends Instance {
 		if ( $this->code > 204 ) { exit(); }
 	}
 	
+	public function should_terminate() : bool {
+		return $this->code >= 300;
+	}
+	
+	private function validate_header( mixed $key, mixed $value ) : void {
+		if ( !\is_string( $key ) || !\is_string( $value ) ) {
+			$msg = 'Header key and value fields must be strings';
+			$this->logger->error( $msg );
+			
+			throw new 
+			\InvalidArgumentException( $msg );
+		}
+		
+		if ( !\preg_match( "/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/D", $key ) ) {
+			$this->logger->error( "Invalid header key: {$key}" );
+			
+			throw new 
+			\InvalidArgumentException( 'Invalid header name' );
+		}
+		if ( 
+			\str_contains( $value, "\r" ) ||
+			\str_contains( $value, "\n" ) 
+		) {
+			$this->logger->error( "Invalid header value: {$value} for key: {$key}" );
+			
+			throw new 
+			\InvalidArgumentException( 'Invalid header value' );
+		}
+	}
+	
 	/**
 	 *  Set expires header
 	 *  
-	 *  @param int	$ttl	Expiration Time to Live in seconds
+	 *  @param int		$ttl	Expiration Time to Live in seconds
+	 *  @param bool 	$public	Can be private for E.G. For RPC requests
 	 */
-	public function set_expires( int $ttl ) : void {
-		$this->headers['Cache-Control']	= "max-age={$ttl}";
+	public function set_expires( int $ttl, bool $public = true ) : void {
+		$ttl	= \max( 0, $ttl );
+		
+		$this->headers['Cache-Control']	= 
+			( $public ? 'public' : 'private' ) . "max-age={$ttl}";
 		$this->headers['Expires']	= 
 			\gmdate( 'D, d M Y H:i:s', time() + $ttl ) . ' GMT';
 	}
@@ -4806,6 +5008,8 @@ class Response extends Instance {
 	 */
 	public function build_headers( array $headers, &$ct_sent, &$lo_sent ) : void {
 		foreach ( $headers as $key => $value ) {
+			$this->validate_header( $key, $value );
+			
 			if ( 0 === \strcasecmp( $key, 'content-type' ) ) {
 				$ct_sent = true;
 			}
@@ -4813,8 +5017,6 @@ class Response extends Instance {
 				$lo_sent = true;
 			}
 			
-			$key	= \str_replace( ["\r", "\n"], '', $key );
-			$value	= \str_replace( ["\r", "\n"], '', $value );
 			$this->headers[$key]	= $value;
 		}
 	}
@@ -4874,11 +5076,13 @@ class Response extends Instance {
 	
 	/**
 	 *  Output response header helper
+	 *  
+	 *  @param array	$allow		Optional list of allowed request methods
 	 */
 	public function emit_headers( ?array $allow = null ) : void {
-		$this->scrub();
 		if ( \headers_sent() ) { return; }
 		
+		$this->scrub();
 		$this->status( $allow );
 		foreach ( $this->headers as $key => $value ) {
 			\header( "{$key}: {$value}" );
@@ -4899,14 +5103,20 @@ class Response extends Instance {
 	}
 	
 	/**
+	 *  Emit content, if any
+	 */
+	protected function emit_body() : void {
+		if ( null !== $this->body && '' !== $this->body ) { echo $this->body; }
+	}
+	
+	/**
 	 *  Send all headers, flush buffers, and exit
 	 */
 	public function send_finish() : never {
-		$this->status();
 		$this->emit_headers();
 		
 		// Emit body, if present
-		if ( null !== $this->body || '' !== $this->body ) { echo $this->body; }
+		$this->emit_body();
 		$this->flush_buffers( true );
 		exit(); 
 	}
@@ -4919,6 +5129,46 @@ class Response extends Instance {
 final class FileResponse extends Response {
 	
 	/**
+	 *  File content output helper
+	 *  
+	 *  @param int		$length		Total content length to echo out
+	 *  @param mixed	$handle		File handle
+	 *  @param int		$offset		Seek offset position (only for ranged output)
+	 */
+	private function read_file( 
+		int	$length, 
+		mixed	$handle, 
+		int	$offset		= 0 
+	) : void {
+		if ( !\is_resource( $handle ) ) {
+			throw new 
+			\RuntimeException( 'Unusable file handle' );
+		}
+		
+		if ( $offset < 0 || 0 !== \fseek( $handle, $offset ) ) {
+			throw new 
+			\RuntimeException( 'Unable to seek file stream' );
+		}
+		
+		$chunk	= $length;
+		while( $chunk > 0 ) {
+			if ( \connection_aborted() ) { break; }
+			
+			$rsize	= \min( 8192, $chunk );
+			$data	= \fread( $handle, $rsize );
+			if ( false === $data || '' === $data ) {
+				throw new
+			 	\RuntimeException( 'Unable to read file stream' );
+			}
+			
+			echo $data;
+			\flush();
+			
+			$chunk	-= \strlen( $data );
+		}
+	}
+	
+	/**
 	 *  Output requested range stream
 	 *  
 	 *  @param resource	$handle		Opened file resource
@@ -4926,7 +5176,7 @@ final class FileResponse extends Response {
 	 *  @param array	$headers	Custom headers
 	 *  @param array	$ranges		List of streaming ranges in [ start, end ] format
 	 */
-	public function stream_ranges(
+	private function stream_ranges(
 			&$handle,
 		array	$meta,
 		array	$headers,
@@ -4936,13 +5186,13 @@ final class FileResponse extends Response {
 		$boundary	= \bin2hex( \random_bytes( 6 ) );
 		
 		$this->code	= 206;
-		$this->headers	= 
+		$headers	= 
 		\array_merge( [
-				"Content-Type"	=> "multipart/byteranges; boundary={$boundary}",
-				"Accept-Ranges"	=> "bytes"
+			"Content-Type"	=> "multipart/byteranges; boundary={$boundary}",
+			"Accept-Ranges"	=> "bytes"
 		], $headers );
+		$this->headers = \array_merge( $this->headers, $headers );
 		
-		$this->status();
 		$this->emit_headers();
 		$this->flush_buffers( true );
 		
@@ -4957,7 +5207,6 @@ final class FileResponse extends Response {
 			}
 			
 			$length	= $end - $start + 1;
-			$chunk	= $length;
 			
 			// Range block header
 			$header	= 
@@ -4966,21 +5215,11 @@ final class FileResponse extends Response {
 			"Content-Length: {$length}\r\n" . 
 			"Content-Range: bytes {$start}-{$end}/{$meta['content_length']}\r\n\r\n";
 			
-			\fseek( $handle, $start );
-			
 			echo $header;
 			\flush();
 			
 			// Range chunk stream
-			while( $chunk > 0 && !\feof( $handle ) ) {
-				if ( \connection_aborted() ) { break; }
-				
-				$rsize	= \min( 8192, $chunk );
-				echo \fread( $handle, $rsize );
-				\flush();
-				
-				$chunk	-= $rsize;
-			}
+			$this->read_file( $length, $handle, $start );
 			echo "\r\n";
 		}
 		
@@ -4994,31 +5233,29 @@ final class FileResponse extends Response {
 	 *  
 	 *  @param resource	$handle		Opened file resource
 	 *  @param array	$meta		File metadata
+	 *  @param array	$headers	Custom headers
 	 */
-	private function stream_full( $handle, array $meta ) : void {
-		$this->status();
+	private function stream_full( $handle, array $headers, array $meta ) : void {
+		$this->headers	= \array_merge( $this->headers, $headers );
+		
 		$this->emit_headers();
 		$this->flush_buffers( true );
-		
-		// Dump binary as-is, if minimum streaming size is not met
-		if ( $meta['content_length'] <= 65536 ) {
-			if ( \is_resource( $handle ) ) { \fpassthru( $handle ); } 
-		} else {
-			while ( !\feof( $handle ) ) {
-				if ( \connection_aborted() ) { break; }
-				
-				echo \fread( $handle, 8192 );
-				\flush();
-			}
-		}
+		$length	= $meta['content_length'];
+		$this->read_file( $meta['content_length'], $handle );
 	}
 	
+	/**
+	 *  Output intercept, logs the error while making the error page friendly
+	 *  
+	 *  @param Throwable	$e		Captured error
+	 */
 	private function handle_stream_error( \Throwable $e ) : void {
 		$msg		= "File response error";
 		$this->logger->error( $msg . ": {$e->getMessage()}" );
 		
+		if ( \headers_sent() ) { return; }
+		
 		$this->code	= 500;
-		$this->status();
 		$this->emit_headers();
 		$this->flush_buffers( true );
 		echo $msg;
@@ -5029,22 +5266,19 @@ final class FileResponse extends Response {
 	 *  
 	 *  @param string	$path		Location on disk
 	 *  @param array	$meta		File metadata
-	 *  @param resource	$handle		Opened file resource
 	 *  @param array	$headers	Preset file headers
-	 *  @param bool		$download	Force download if true
 	 *  @param array	$ranges		Optional streaming ranges
+	 *  @param bool		$download	Force download if true
 	 */
 	public function stream_file(
-		string $path,
-		array $meta,
-		array $headers,
-		bool $download,
-		?array $ranges
+		string	$path,
+		array	$meta,
+		?array	$headers	= null,
+		?array	$ranges		= null,
+		?bool	$download	= null
 	): void {
-		
-		if ( empty( $headers ) ) {
-			$headers = [ "Accept-Ranges" => "bytes" ];
-		}
+		$headers	??= [ "Accept-Ranges" => "bytes" ];
+		$download	= $ranges ? false : ( $download ?? false );
 		
 		if ( $download ) {
 			$headers["Content-Disposition"] = 
@@ -5052,23 +5286,20 @@ final class FileResponse extends Response {
 		}
 		
 		$this->code	= $headers['status'] ?? 200;
-		$this->headers	= \array_merge( $this->headers, $headers );
 		
 		$this->ignore_abort();
 		$handle		= null;
 		try {
 			$handle = Storage::file_open( $path );
 			if ( $ranges ) {
-				$this->stream_ranges( $handle, $meta, $ranges );
+				$this->stream_ranges( $handle, $meta, $headers, $ranges );
 			} else {
-				$this->stream_full( $handle, $meta );
+				$this->stream_full( $handle, $meta, $headers );
 			}
 		} catch ( \Throwable $e ) {
 			$this->handle_stream_error( $e );
 		} finally {
-			if ( \is_resource( $handle ) ) {
-				\fclose( $handle );
-			}
+			if ( \is_resource( $handle ) ) { \fclose( $handle ); }
 		}
 
 		exit();
