@@ -16,25 +16,22 @@
 define( 'ROOT',		\dirname( __DIR__ ) . \DIRECTORY_SEPARATOR );
 
 /**
- *  Relative path based on current file location.
+ *  Main storage directory. Must be writable.
+ *  *nix	: chmod -R 0755 /path/to/data
+ *  macOS	: chmod -R a-x,u=rwX,go=rX /path/to/data
  */
-define( 'PATH',		\realpath( \dirname( __FILE__ ) ) . \DIRECTORY_SEPARATOR );
-// Use this instead if you keep scripts outside the web root
-// define( 'PATH',	\realpath( \dirname( __FILE__, 2 ) ) . \DIRECTORY_SEPARATOR . 'htdocs' . \DIRECTORY_SEPARATOR );
+define( 'STORAGE_DIR',	ROOT . 'data' );
 
-// Main storage directory. Must be writable.
-// *nix		: chmod -R 0755 /path/to/cache
-// macOS	: chmod -R a-x,u=rwX,go=rX /path/to/cache
-define( 'STORAGE_DIR',	ROOT . 'cache' . \DIRECTORY_SEPARATOR );
-// Use this instead if you keep the cache outside the web root.
-// define( 'STORAGE_DIR',	\realpath( \dirname( __FILE__, 2 ) ) . \DIRECTORY_SEPARATOR . 'cache' . \DIRECTORY_SEPARATOR );
+/**
+ *  Non-writable folder to serve static files. Must be readable.
+ *  *nix	: chmod -R 0644 /path/to/assets
+ *  macOS	: chmod -R a-x,u=rw,go=r /path/to/assets
+ */
+define( 'ASSET_DIR',	ROOT . 'assets' );
 
-// Non-writable folder to serve static files. Must be readable.
-// *nix		: chmod -R 0644 /path/to/assets
-// macOS	: chmod -R a-x,u=rw,go=r /path/to/assets
-define( 'ASSET_DIR',	ROOT . 'assets' . \DIRECTORY_SEPARATOR );
-// Use this instead if you keep static files outside the web root.
-// define( 'ASSET_DIR',	\realpath( \dirname( __FILE__, 2 ) ) . \DIRECTORY_SEPARATOR . 'assets' . \DIRECTORY_SEPARATOR );
+// When needed, use the following to reference folders outside the current directory.
+// This configuration implies the folder is outside the web root (recommended):
+// \realpath( \dirname( __FILE__, 2 ) ) . \DIRECTORY_SEPARATOR . 'foldername'
 
 
 /**
