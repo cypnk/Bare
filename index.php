@@ -5147,6 +5147,11 @@ class Response extends Instance {
 final class FileResponse extends Response {
 	
 	/**
+	 *  Maximum output read chunk size
+	 */
+	private const MAX_CHUNK		= 8192;
+	
+	/**
 	 *  File content output helper
 	 *  
 	 *  @param int		$length		Total content length to echo out
@@ -5160,10 +5165,15 @@ final class FileResponse extends Response {
 	) : void {
 		if ( !\is_resource( $handle ) ) {
 			throw new 
-			\RuntimeException( 'Unusable file handle' );
+			\InvalidArgumentException( 'Unusable file handle' );
 		}
 		
-		if ( $offset < 0 || 0 !== \fseek( $handle, $offset ) ) {
+		if ( $length < 0 || $offset < 0 ) {
+			throw new 
+			\InvalidArgumentException( 'Invalid file offset or length' );
+		}
+		
+		if ( 0 !== \fseek( $handle, $offset ) ) {
 			throw new 
 			\RuntimeException( 'Unable to seek file stream' );
 		}
@@ -5172,11 +5182,11 @@ final class FileResponse extends Response {
 		while( $chunk > 0 ) {
 			if ( \connection_aborted() ) { break; }
 			
-			$rsize	= \min( 8192, $chunk );
+			$rsize	= \min( static::MAX_CHUNK, $chunk );
 			$data	= \fread( $handle, $rsize );
 			if ( false === $data || '' === $data ) {
 				throw new
-			 	\RuntimeException( 'Unable to read file stream' );
+			 	\RuntimeException( 'Unexpected end of file stream' );
 			}
 			
 			echo $data;
@@ -5184,6 +5194,12 @@ final class FileResponse extends Response {
 			
 			$chunk	-= \strlen( $data );
 		}
+	}
+	
+	private function set_headers( array $headers ) {
+		$ct_sent	= false;
+		$lo_sent	= false;
+		$this->build_headers( $headers, $ct_sent, $lo_sent );
 	}
 	
 	/**
@@ -5195,24 +5211,28 @@ final class FileResponse extends Response {
 	 *  @param array	$ranges		List of streaming ranges in [ start, end ] format
 	 */
 	private function stream_ranges(
-			&$handle,
+		mixed	&$handle,
 		array	$meta,
 		array	$headers,
 		array	$ranges
 	) : void {
 		// Header boudary marker 
-		$boundary	= \bin2hex( \random_bytes( 6 ) );
+		$boundary	= '';
 		
 		$this->code	= 206;
-		$headers	= 
-		\array_merge( [
-			"Content-Type"	=> "multipart/byteranges; boundary={$boundary}",
-			"Accept-Ranges"	=> "bytes"
-		], $headers );
-		$this->headers = \array_merge( $this->headers, $headers );
-		
+		if ( $this->allows_body() ) {
+			// Header boudary marker 
+			$boundary	= \bin2hex( \random_bytes( 6 ) );
+			$headers	= 
+			\array_merge( [
+				"Content-Type"	=> "multipart/byteranges; boundary={$boundary}",
+				"Accept-Ranges"	=> "bytes"
+			], $headers );
+		}
+		$this->set_headers( $headers );
 		$this->emit_headers();
 		$this->flush_buffers( true );
+		if ( !$this->allows_body() ) { return; }
 		
 		foreach ( $ranges as [ $start, $end ] ) {
 			// Stop on connection interruption
@@ -5254,12 +5274,16 @@ final class FileResponse extends Response {
 	 *  @param array	$headers	Custom headers
 	 */
 	private function stream_full( $handle, array $headers, array $meta ) : void {
-		$this->headers	= \array_merge( $this->headers, $headers );
+		$length				= $meta['content_length'];
+		$headers['Content-Length']	= ( string ) $length;
+		$headers['Accept-Ranges']	??= 'bytes';
 		
+		$this->set_headers( $headers );
 		$this->emit_headers();
 		$this->flush_buffers( true );
-		$length	= $meta['content_length'];
-		$this->read_file( $meta['content_length'], $handle );
+		if ( $this->allows_body() ) {
+			$this->read_file( $meta['content_length'], $handle );
+		}
 	}
 	
 	/**
@@ -5274,9 +5298,11 @@ final class FileResponse extends Response {
 		if ( \headers_sent() ) { return; }
 		
 		$this->code	= 500;
+		$this->headers	= [];
+		$this->body	= $msg;
 		$this->emit_headers();
 		$this->flush_buffers( true );
-		echo $msg;
+		$this->emit_body();
 	}
 	
 	/**
