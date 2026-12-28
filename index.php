@@ -860,62 +860,132 @@ final class Environment {
 	/**
 	 *  @var array<string, array> List of missing functions and associated libraries
 	 */
-	private static array $missing;
+	private static array	$missing;
+	
+	/**
+	 *  @var array Running list of user-defined functions
+	 */
+	private static array	$functions;
+	
+	/**
+	 *  @var array Currently loaded PHP extensions
+	 */
+	protected static array	$extensions;
 	
 	/**
 	 *  @var bool This is running in DEBUG_MODE set to true
 	 */
-	private static bool $debug_mode;
+	private static bool	$debug_mode;
 
 	/**
 	 *  @var bool PDO with SQLite is available
 	 */
-	private static bool $has_pdo;
+	private static bool	$has_pdo;
 	
 	/**
 	 *  @var string Application root
 	 */
-	private static string $root_dir;
+	private static string	$root_dir;
 	
 	/**
 	 *  @var string Main writable directory
 	 */
-	private static string $storage_dir;
+	private static string	$storage_dir;
 	
 	/**
 	 *  @var string Main serving directory for static assets
 	 */
-	private static string $asset_dir;
+	private static string	$asset_dir;
 	
 	/**
 	 *  @var string Startup sequence data logging file
 	 */
-	private static string $startup_log;
+	private static string	$startup_log;
 	
 	/**
 	 *  @var string Page visit access log
 	 */
-	private static string $access_log;
+	private static string	$access_log;
 	
 	/**
 	 *  Constant value by string
+	 *  
+	 *  @param string	$name		Constant label
+	 *  @param string	$default	Fallback when constant doesn't exist
+	 *  @return mixed
 	 */
-	private static function get_constant( string $name, mixed $default = null ) : mixed {
+	public static function get_constant( string $name, mixed $default = null ) : mixed {
 		return \defined( $name ) ? \constant( $name ) : $default;
 	}
 	
 	/**
-	 *  Consistent trailing slash
+	 *  List of all user defined constants
+	 *  
+	 *  @return array
 	 */
-	private static function normalize_path( string $path ) : string {
-		return \rtrim( $path, '\\/' ) . \DIRECTORY_SEPARATOR;
+	public static function get_all_constants() : array {
+		return \get_defined_constants( true )['user'] ?? [];
 	}
 	
-	private static function root_dir() : string {
+	/**
+	 *  Currently running extensions
+	 *  
+	 *  @return array
+	 */
+	public static function extensions() : array {
+		// Currently running extensions
+		static::$extensions	??= \get_loaded_extensions();
+		return static::$extensions;
+	}
+	
+	/**
+	 *  Get list of current user-defined functions
+	 *  
+	 *  @param bool		$update		Force cache refresh
+	 *  @param string|array	$filter		Function parameter filter
+	 *  @return array
+	 */
+	public static function functions( 
+		bool		$update	= false,
+		string|array	$filter = ''
+	) : array {
+		if ( $update || !isset( static::$functions ) ) {
+			static::$functions = \get_defined_functions()['user'];
+			// TODO: Reflection filter/sort using $filter
+		}
+		return static::$functions;
+	}
+	
+	/**
+	 *  Consistent trailing slash
+	 *  
+	 *  @param string	$path		File or folder full path
+	 */
+	public static function normalize_path( string $path ) : string {
+		$path	= \trim( $path );
+		$pfx	= 
+		\str_starts_with( '/', $path ) || 
+		\str_starts_with( '\\', $path );
+		
+		$path	= \trim( $path, '\\/' ) . \DIRECTORY_SEPARATOR;
+		return $pfx ? \DIRECTORY_SEPARATOR . $path : $path;
+	}
+	
+	/**
+	 *  Current application folder
+	 *  
+	 *  @return string
+	 */
+	public static function root_dir() : string {
 		static::$root_dir ??= static::normalize_path( ROOT );
 		return static::$root_dir;
 	}
 	
+	/**
+	 *  Main writable directory
+	 *  
+	 *  @return string
+	 */
 	public static function storage_dir() : string {
 		static::$storage_dir ??= static::normalize_path( 
 			( string ) static::get_constant( 
@@ -926,6 +996,11 @@ final class Environment {
 		return static::$storage_dir;
 	}
 	
+	/**
+	 *  Static content file location for direct serving
+	 *  
+	 *  @return string
+	 */
 	public static function asset_dir() : string {
 		static::$asset_dir ??= static::normalize_path( 
 			( string ) static::get_constant( 
@@ -936,6 +1011,11 @@ final class Environment {
 		return static::$asset_dir;
 	}
 	
+	/**
+	 *  Application initial status full log path
+	 *  
+	 *  @return string
+	 */
 	public static function startup_log() : string {
 		static::$startup_log ??= \defined( 'STARTUP_LOG' ) 
 			? ( string ) \constant( 'STARTUP_LOG' )
@@ -944,6 +1024,11 @@ final class Environment {
 		return static::$startup_log;
 	}
 	
+	/**
+	 *  Visitor full log path
+	 *  
+	 *  @return string
+	 */
 	public static function access_log() : string {
 		static::$access_log ??= \defined( 'ACCESS_LOG' )
 			? ( string ) \constant( 'ACCESS_LOG' )
@@ -952,6 +1037,11 @@ final class Environment {
 		return static::$access_log;
 	}
 	
+	/**
+	 *  Check if application is running in development
+	 *  
+	 *  @return bool
+	 */
 	public static function debug_mode() : bool {
 		static::$debug_mode ??= \defined( 'DEBUG_MODE' ) ? 
 			( bool ) \constant( 'DEBUG_MODE' ) 
@@ -962,6 +1052,8 @@ final class Environment {
 	
 	/**
 	 *  Check if PDO is loaded and SQLite is available (most common configuration)
+	 *  
+	 *  @return bool
 	 */
 	public static function has_pdo_sqlite() : bool {
 		static::$has_pdo ??= 
@@ -973,6 +1065,8 @@ final class Environment {
 	
 	/**
 	 *  Check if script was called via command line
+	 *  
+	 *  @return bool
 	 */
 	public static function is_cli() : bool { return 'cli' === \PHP_SAPI; }
 	
@@ -995,6 +1089,19 @@ final class Environment {
 		
 		return static::$missing;
 	}
+	
+	/**
+	 *  Check for function availability
+	 *  
+	 *  @param string	$func		Function name
+	 *  @return bool			True If the function isn't available 
+	 */
+	public static function missing( string $func ) : bool {
+		static $fn	= [];
+		$fn[$func]	??= !\function_exists( $func );
+		
+		return $fn[$func];
+	}
 }
 
 
@@ -1006,7 +1113,7 @@ final class Errors {
 	public function __construct() {}
 	
 	/**
-	 *  @param array	$data	Raw context $data
+	 *  @param array $data	Raw context $data
 	 *  @return string
 	 */
 	public static function encode( array $data ) : string {
@@ -1019,7 +1126,7 @@ final class Errors {
 	/**
 	 *  Callable context information helper
 	 *  
-	 *  @param mixed	$val	Callable detail
+	 *  @param mixed	$val		Callable detail
 	 */
 	public static function describe_callable( mixed $val ) : string {
 		if ( \is_string( $val ) ) {
@@ -1199,9 +1306,12 @@ final class Startup {
 	/**
 	 *  @var bool Run startup sequence in debug mode if true
 	 */
-	private readonly	bool	$debug_mode;
+	private readonly bool	$debug_mode;
 	
 	public function __construct( private readonly Errors $errors ) {
+		// Errors class handles exceptions
+		\set_exception_handler( [ $errors, 'handler' ] );
+		
 		$this->debug_mode = Environment::debug_mode();
 	}
 	
@@ -1278,17 +1388,17 @@ final class Startup {
 final class Container extends Instance {
 	
 	/**
-	 *  @var array<string, mixed>		Instantiated objects and callables
+	 *  @var array<string, mixed> Instantiated objects and callables
 	 */
 	private array $stack		= [];
 	
 	/**
-	 *  @var array<string, callable-string>	Parsed definitions
+	 *  @var array<array<string, callable-string>> Parsed definitions
 	 */
 	private array $defs		= [];
 	
 	/**
-	 *  @var array<string, bool>		Circular reference/dependency check
+	 *  @var array<string, bool> Circular reference/dependency check
 	 */
 	private array $processing	= [];
 	
@@ -1297,7 +1407,7 @@ final class Container extends Instance {
 	/**
 	 *  Error message formatting helper
 	 *  
-	 *  @param string	$msg		Formatted error message 
+	 *  @param string	$msg	Formatted error message 
 	 */
 	private function referror( string $msg ) : never {
 		$keys	= \array_keys( $this->processing );
@@ -1445,8 +1555,8 @@ final class Container extends Instance {
 	/**
 	 *  Argument dependency resolution helper
 	 *  
-	 *  @param ReflectionNamedType	$ptype		Parameter type
-	 *  @param ReflectionParameter	$param		Constructor parameter
+	 *  @param ReflectionNamedType	$ptype	Parameter type
+	 *  @param ReflectionParameter	$param	Constructor parameter
 	 *  @return mixed
 	 */
 	private function argdep( 
@@ -1481,7 +1591,7 @@ final class Container extends Instance {
 	/**
 	 *  Instantiator parameter population
 	 *  
-	 *  @param ReflectionMethod	$method		Constructor or 'create()'
+	 *  @param ReflectionMethod	$method	Constructor or 'create()'
 	 *  @return array
 	 */
 	private function populate( \ReflectionMethod $method ) : array {
@@ -1552,7 +1662,7 @@ final class Container extends Instance {
 	/**
 	 *  Resolve callable once based on id signature, optionally autoload
 	 *  
-	 *  @param string	$id	Definition signature
+	 *  @param string	$id		Definition signature
 	 */
 	private function resolve( string $id ) : mixed {
 		if ( \array_key_exists( $id, $this->processing ) ) {
@@ -1594,22 +1704,9 @@ final class Container extends Instance {
  */
 final class Util {
 	
-	protected static array $timezone_cache;
+	protected static array		$timezone_cache;
 	
-	protected static array $extensions;
-	
-	protected static \DateTime $now;
-	
-	/**
-	 *  Currently running extensions
-	 *  
-	 *  @return array
-	 */
-	public static function extensions() : array {
-		// Currently running extensions
-		static::$extensions	??= \get_loaded_extensions();
-		return static::$extensions;
-	}
+	protected static \DateTime	$now;
 	
 	/**
 	 *  Check if a specific library or if PHP is the given version or above
@@ -1633,7 +1730,7 @@ final class Util {
 		}
 		
 		// Currently running extensions
-		$ext	??= static::extensions();
+		$ext	??= Environment::extensions();
 		
 		foreach ( $ext as $e ) {
 			if ( \str_starts_with( $e, $lib ) ) {
@@ -1652,25 +1749,6 @@ final class Util {
 	}
 	
 	/**
-	 *  Checking for function availability
-	 *  
-	 *  @param string	$func	Function name
-	 *  @return bool		True If the function isn't available 
-	 */
-	public static function missing( string $func ) : bool {
-		static $exts;
-		static $blocked;
-		static $fn	= [];
-		
-		if ( isset( $fn[$func] ) ) { return $fn[$func]; }
-		
-		// Previously, this was a Suhosin-aware check
-		$fn[$func] = !\function_exists( $func );
-		
-		return $fn[$func];
-	}
-	
-	/**
 	 *  Clear empty content of spaces
 	 *  
 	 *  @param array	$data		Input contents from the user
@@ -1683,9 +1761,9 @@ final class Util {
 	/**
 	 *  String to list helper
 	 *  
-	 *  @param string	$text	Input text to break into items
-	 *  @param bool		$lower	Convert Mixed/Uppercase text to lowercase if true
-	 *  @param string	$sep	String delimiter, defaults to comma
+	 *  @param string	$text		Input text to break into items
+	 *  @param bool		$lower		Convert Mixed/Uppercase text to lowercase if true
+	 *  @param string	$sep		String delimiter, defaults to comma
 	 *  @return array
 	 */
 	public static function trimmed_list(
@@ -1695,25 +1773,6 @@ final class Util {
 	) : array {
 		$map = \array_map( 'trim', \explode( $sep, $text ) );
 		return $lower ? \array_map( 'strtolower', $map ) : $map;
-	}
-	
-	/**
-	 *  Get list of current user-defined functions
-	 *  
-	 *  @param bool		$update	Force cache refresh
-	 *  @param string|array	$filter	Function parameter filter
-	 *  @return array
-	 */
-	public static function functions_list( 
-		bool		$update	= false,
-		string|array	$filter = ''
-	) : array {
-		static $functions;
-		if ( $update || !isset( $functions ) ) {
-			$functions = \get_defined_functions()['user'];
-			// TODO: Reflection filter/sort using $filter
-		}
-		return $functions;
 	}
 	
 	/**
@@ -1749,7 +1808,7 @@ final class Util {
 	/**
 	 *  Attempt to convert text to UTF-8
 	 *  
-	 *  @param string	$text Converting block
+	 *  @param string	$text		Converting block
 	 *  @return string
 	 */
 	public static function utf8( string $text, string $default = 'ISO-8859-1' ) : string {
@@ -1796,8 +1855,8 @@ final class Util {
 	/**
 	 *  Generate a random string ID based on given random bytes
 	 *  
-	 *  @param int		$bytes		Size of random bytes
-	 *  @param string	$prefix 	Random ID prefix
+	 *  @param int		$len		Size of random bytes
+	 *  @param string	$prefix		Random ID prefix
 	 *  @return string
 	 */
 	public static function gen_key( int $len = 16, ?string $prefix = null ) : string {
@@ -1823,7 +1882,7 @@ final class Util {
 	/**
 	 *  Generate globally unique identifier
 	 *  
-	 *  @param string	$mode	UUID mode, defaults to  v4
+	 *  @param string	$mode		UUID mode, defaults to v4
 	 *  @return string
 	 */
 	public static function gen_uuid( ?string $mode = null ) : string {
@@ -1866,8 +1925,8 @@ final class Util {
 	/**
 	 *  Case insensitive array value search
 	 *  
-	 *  @param string	$value	Array value needle
-	 *  @param array	$items	Searching haystack
+	 *  @param string	$value		Array value needle
+	 *  @param array	$items		Searching haystack
 	 *  @return bool
 	 */
 	public static function value_exists_ci( string $value, array $items ) : bool {
@@ -1882,8 +1941,8 @@ final class Util {
 	/**
 	 *  Case insensitive array key search
 	 *  
-	 *  @param string	$key	Array key needle
-	 *  @param array	$items	Searching haystack
+	 *  @param string	$key		Array key needle
+	 *  @param array	$items		Searching haystack
 	 *  @return bool
 	 */
 	public static function key_exists_ci( string $key, array $items ) : bool {
@@ -1894,8 +1953,8 @@ final class Util {
 	/**
 	 *  Case insensitive array key search with value return
 	 *  
-	 *  @param string	$key	Array key needle
-	 *  @param array	$items	Searching haystack
+	 *  @param string	$key		Array key needle
+	 *  @param array	$items		Searching haystack
 	 *  @return mixed
 	 */
 	public static function value_key_exists_ci( string $key, array $items ) : mixed {
@@ -1927,8 +1986,8 @@ final class Util {
 	/**
 	 *  Safely decode JSON to array
 	 *  
-	 *  @param string|array		$data	Content to encode
-	 *  @param int			$depth	Optional maximum encode depth
+	 *  @param string|array	$data		Content to encode
+	 *  @param int		$depth		Optional maximum encode depth
 	 *  @return array
 	 */
 	public static function json_udecode( array|string $data, int $depth = 10 ) : array {
@@ -1953,9 +2012,9 @@ final class Util {
 	/**
 	 *  Ensure JSON content is valid
 	 *  
-	 *  @param array|string	$json	Raw field data
-	 *  @param bool		$values	Return values only when true
-	 *  @param int		$depth	Maximum decode depth, if parsing string
+	 *  @param array|string	$json		Raw field data
+	 *  @param bool		$values		Return values only when true
+	 *  @param int		$depth		Maximum decode depth, if parsing string
 	 *  @return array
 	 */
 	public static function json_uarray( 
@@ -1976,7 +2035,7 @@ final class Util {
 	/**
 	 *  Recursively convert array keys to lowercase
 	 *  
-	 *  @param array	$items	Collection to format
+	 *  @param array	$items		Collection to format
 	 *  @return array
 	 */
 	public static function array_normalize_keys( array $items ) : array {
@@ -1997,7 +2056,7 @@ final class Util {
 	/**
 	 *  Recursively convert array values to lowercase
 	 *  
-	 *  @param array	$tree	Raw catalog to process
+	 *  @param array	$tree		Raw catalog to process
 	 *  @return array
 	 */
 	public static function normalize_array( array $tree ) : array {
@@ -2018,8 +2077,9 @@ final class Util {
 	/**
 	 *  Convert dot value keys to merged result
 	 *  
-	 *  @param array	$items	Raw map (parsed JSON)
-	 *  @param string	$prefix	Dot prefix
+	 *  @param array	$items		Raw map (parsed JSON)
+	 *  @param string	$prefix		Dot prefix
+	 *  @return array
 	 */
 	public static function flatten_keys( array $items, string $prefix = '' ) : array {
 		$result = [];
@@ -2115,10 +2175,10 @@ final class Util {
 	/**
 	 *  Match template {{placholder}} terms with array keys
 	 *  
-	 *  @param array	$vars	Context source data
+	 *  @param array	$vars		Context source data
 	 *  @return array
 	 */
-	private function placeholders( array $vars ) : array {
+	public static function placeholders( array $vars ) : array {
 		if ( empty( $vars ) ) { return []; }
 		
 		$flat = static::flatten_array( $vars );
@@ -2131,7 +2191,7 @@ final class Util {
 	/**
 	 *  Format a structured array into a URL query section
 	 *  
-	 *  @param array $query Presorted array
+	 *  @param array	$query		Presorted array
 	 *  @return string
 	 */
 	public static function array_to_query( array $query ) : string {
@@ -2152,7 +2212,7 @@ final class Util {
 	/**
 	 *  Combine start, end ranges without overlap
 	 *  
-	 *  @param array	$ranges	Raw range sets
+	 *  @param array	$ranges		Raw range sets
 	 *  @return array
 	 */
 	public static function merge_ranges( array $ranges ) : array {
@@ -2181,7 +2241,7 @@ final class Util {
 	/**
 	 *  Check if given ranges have overlapping values
 	 *  
-	 *  @param array	$ranges	Raw range sets
+	 *  @param array	$ranges		Raw range sets
 	 *  @return bool
 	 */
 	public static function has_overlapping_ranges( array $ranges ) : bool {
@@ -2198,7 +2258,7 @@ final class Util {
 	/**
 	 *  Accept field sorter by 'q=' priority
 	 *  
-	 *  @param string	$header	Server header label
+	 *  @param string	$header		Server header label
 	 *  @return array
 	 */
 	public static function accept_sort( string $header ) : array {
@@ -2233,7 +2293,7 @@ final class Util {
 	 *  @param callable	$filter		Optional callable
 	 *  @return array
 	 */
-	public function lines( array $lines, bool $un = false, $filter = null ) : array {
+	public static function lines( array $lines, bool $un = false, $filter = null ) : array {
 		if ( $un ) { $lines = \array_unique( $lines ); }
 		
 		return ( !empty( $filter ) && \is_callable( $filter ) )
@@ -2254,7 +2314,7 @@ final class Util {
 	/**
 	 *  Check if given timezone is valid
 	 *  
-	 *  @param string	$tz	Raw timezone
+	 *  @param string	$tz		Raw timezone
 	 *  @return bool
 	 */
 	public static function timezone_valid( string $tz ) : bool {
@@ -2264,7 +2324,7 @@ final class Util {
 	/**
 	 *  Check if given date is in the future
 	 *  
-	 *  @param DateTime	$start	Sent stamp
+	 *  @param DateTime	$start		Sent stamp
 	 *  @return bool
 	 */
 	public static function date_is_future( \DateTime $start ) : bool {
@@ -2350,7 +2410,7 @@ final class Util {
 	/**
 	 *  UTC timestamp
 	 *  
-	 *  @param mixed	$stamp	Plain timestamp or null to generate new
+	 *  @param mixed	$stamp		Plain timestamp or null to generate new
 	 *  @return string
 	 */
 	public static function utc( $stamp = null ) : string {
@@ -2386,10 +2446,11 @@ final class Util {
  *  @class Text utilities
  */
 final class Text {
+	
 	/**
 	 *  Get a list of tokens separated by spaces
 	 *  
-	 *  @param string	$text		Raw text containing repeated words
+	 *  @param string	$value		Raw text containing repeated words
 	 *  @return array
 	 */
 	public static function unique_terms( string $value ) : array {
@@ -2405,7 +2466,7 @@ final class Text {
 	/**
 	 *  Length of given string
 	 *  
-	 *  @param string	$text	Raw input
+	 *  @param string	$text		Raw input
 	 *  @return int
 	 */
 	public static function size( string $text ) : int {
@@ -2415,7 +2476,7 @@ final class Text {
 	/**
 	 *  Convert to unicode lowercase
 	 *  
-	 *  @param string	$text	Raw mixed/uppercase text
+	 *  @param string	$text		Raw mixed/uppercase text
 	 *  @return string
 	 */
 	public static function lowercase( string $text ) : string {
@@ -2425,9 +2486,9 @@ final class Text {
 	/**
 	 *  Limit string size
 	 *  
-	 *  @param string	$text	Raw input
-	 *  @param int		$start	Beginning index
-	 *  @param int		$size	Maximum string length
+	 *  @param string	$text		Raw input
+	 *  @param int		$start		Beginning index
+	 *  @param int		$size		Maximum string length
 	 *  @return string
 	 */
 	public static function truncate( string $text, int $start, int $size ) {
@@ -2439,8 +2500,8 @@ final class Text {
 	/**
 	 *  Limit a string without cutting off words
 	 *  
-	 *  @param string	$val	Text to cut down
-	 *  @param int		$max	Content length (defaults to 100)
+	 *  @param string	$val		Text to cut down
+	 *  @param int		$max		Content length (defaults to 100)
 	 *  @return string
 	 */
 	public static function strim(
@@ -2543,7 +2604,7 @@ final class Text {
 	 *  @return array
 	 */
 	public static function lower_array_values( array $items  ) : array {
-		return \array_map( 'Text::lowercase', $items );
+		return \array_map( [ self::class, 'lowercase' ], $items );
 	}
 	
 	/**
@@ -2604,7 +2665,7 @@ final class Text {
 		$collection	= static::string_array_values( $collection );
 		if ( $ci ) {
 			$find		= static::lowercase( $find );
-			$collection	= static::lower_array_values( $find );
+			$collection	= static::lower_array_values( $collection );
 		}
 		
 		foreach ( $collection as $c ) {
@@ -2632,12 +2693,16 @@ final class Text {
 	/**
 	 *  Split a block of text into an array of lines
 	 *  
-	 *  @param string	$text	Raw text to split into lines
-	 *  @param int		$lim	Max line limit, defaults to unlimited
-	 *  @param bool		$tr	Also trim lines if true
+	 *  @param string	$text		Raw text to split into lines
+	 *  @param int		$lim		Max line limit, defaults to unlimited
+	 *  @param bool		$tr		Also trim lines if true
 	 *  @return array
 	 */
-	public static function split_lines( string $text, int $lim = -1, bool $tr = true ) : array {
+	public static function split_lines( 
+		string	$text, 
+		int	$lim	= -1,
+		bool	$tr	= true 
+	) : array {
 		$text	= \trim( $text );
 		$lines	= 
 		\preg_split( 
@@ -2652,8 +2717,8 @@ final class Text {
 	
 	/**
 	 *  Path prefix slash (/) helper
-	 *  @param string	$path	Folder or directory
-	 *  @param bool		$suffix	Add to end, if true
+	 *  @param string	$path		Folder or directory
+	 *  @param bool		$suffix		Add to end, if true
 	 *  @return string
 	 */
 	public static function slash_path( string $path, bool $suffix = false ) : string {
@@ -2672,8 +2737,8 @@ final class Sanitize {
 	/**
 	 *  Strip unusable characters from raw text/html and conform to UTF-8
 	 *  
-	 *  @param string	$html	Raw content body to be cleaned
-	 *  @param bool		$entities Convert to HTML entities
+	 *  @param string	$html		Raw content body to be cleaned
+	 *  @param bool		$entities	Convert to HTML entities
 	 *  @return string
 	 */
 	public static function filter( 
@@ -2713,10 +2778,10 @@ final class Sanitize {
 	/**
 	 *  HTML safe character entities in UTF-8
 	 *  
-	 *  @param string	$v	Raw text to turn to HTML entities
-	 *  @param bool		$quotes	Convert quotes (defaults to true)
-	 *  @param bool		$spaces	Convert spaces to "&nbsp;*" (defaults to true)
-	 *  @param bool		$html	HTML Block
+	 *  @param string	$text		Raw text to turn to HTML entities
+	 *  @param bool		$quotes		Convert quotes (defaults to true)
+	 *  @param bool		$spaces		Convert spaces to "&nbsp;*" (defaults to true)
+	 *  @param bool		$html		HTML Block
 	 *  @return string
 	 */
 	public static function escape_text(
@@ -2753,7 +2818,7 @@ final class Sanitize {
 	/**
 	 *  Prevent directory traversal within URL segments
 	 *  
-	 *  @param string	$path	Folder or URI path
+	 *  @param string	$path		Folder or URI path
 	 *  @return string
 	 */
 	public static function path_traversal( string $path ) : string {
@@ -2800,8 +2865,8 @@ final class Sanitize {
 	/**
 	 *  Attempt to filter host name
 	 *  
-	 *  @param string	$txt	Raw host definition
-	 *  @return array
+	 *  @param string	$txt		Raw host definition
+	 *  @return string
 	 */
 	public static function host( string $txt ) : string {
 		$txt = Text::lowercase( \trim( $txt, " \t\n\r\0\x0B.\\" ) );
@@ -2816,7 +2881,7 @@ final class Sanitize {
 	/**
 	 *  Attempt to stop URI/URL injection
 	 *  
-	 *  @param string	$tex	Raw text input
+	 *  @param string	$text		Raw text input
 	 *  @return string
 	 */
 	public static function strip_xss( string $text ) : string {
@@ -2844,8 +2909,8 @@ final class Sanitize {
 	/**
 	 *  Cleaned URI with parsed path components
 	 *  
-	 *  @param string	$raw	Raw URI from source
-	 *  @param string	$base	Prefix if required
+	 *  @param string	$raw		Raw URI from source
+	 *  @param string	$base		Prefix if required
 	 *  @return string
 	 */
 	public static function uri( string $raw, ?string $base = null ) : string|null {
@@ -2885,8 +2950,8 @@ final class Sanitize {
 	 *  Attempt to filter URL
 	 *  This is not a 100% foolproof method, but it's better than nothing
 	 *  
-	 *  @param string	$txt	Raw URL attribute value
-	 *  @param bool		$xss	Filter XSS possibilities
+	 *  @param string	$text		Raw URL attribute value
+	 *  @param bool		$xss		Filter XSS possibilities
 	 *  @return string
 	 */
 	public static function url( string $text, bool $xss = true ) : string {
@@ -2916,8 +2981,8 @@ final class Sanitize {
 	/**
 	 *  Attempt to decode encoded URLs
 	 *  
-	 *  @param string	$url	Raw URL string
-	 *  @param int		$limit	Decoding depth limit
+	 *  @param string	$url		Raw URL string
+	 *  @param int		$limit		Decoding depth limit
 	 *  @return mixed
 	 */
 	public static function surldecode( string $url, int $limit = 10 ) : ?string {
@@ -2994,7 +3059,7 @@ final class Sanitize {
 	/**
 	 *  Check if given file name is reserved
 	 *  
-	 *  @param string	$name	Raw filename
+	 *  @param string	$name		Raw filename
 	 *  @return bool
 	 */
 	public static function is_reserved_name( string $name ) : bool {
@@ -3011,7 +3076,7 @@ final class Sanitize {
 	/**
 	 *  Clean filename to safe format
 	 *  
-	 *  @param string $name Raw filename
+	 *  @param string	$name		Raw filename
 	 *  @return string|null
 	 */
 	public static function sfilename( string $name ) : string|null {
@@ -3063,7 +3128,7 @@ final class Sanitize {
 	/**
 	 *  Normalize file opening modes
 	 *  
-	 *  @param string	$mode	File open mode
+	 *  @param string	$mode		File open mode
 	 *  @return mixed
 	 */
 	public static function normalize_fmode( string $mode ) : ?string  {
@@ -3081,7 +3146,7 @@ final class Sanitize {
 	 *  
 	 *  @param string	$text		Raw text containting mixed space types
 	 *  @param string	$rpl		Replacement space, defaults to ' '
-	 *  @param string	$br		Preserve line breaks
+	 *  @param bool		$br		Preserve line breaks
 	 *  @return string
 	 */
 	public static function spaces( 
@@ -3142,12 +3207,12 @@ final class Sanitize {
 	 *  but needs to be enabled in php.ini
 	 *  @link https://www.php.net/manual/en/intl.installation.php
 	 *  
-	 *  @param string	$text
+	 *  @param string	$text		Raw string
 	 *  @return string 
 	 */
 	public static function normalize( string $text ) : string {
 		$text = static::bland( $text );
-		if ( Util::missing( 'normalizer_normalize' ) ) { return $text; }
+		if ( Environment::missing( 'normalizer_normalize' ) ) { return $text; }
 		
 		$normal = \normalizer_normalize( $text, \Normalizer::FORM_C );
 		
@@ -3201,7 +3266,7 @@ final class Sanitize {
 	/**
 	 *  Simple email address filter helper
 	 *  
-	 *  @param string	$email	Raw email (currently doesn't support Unicode domains)
+	 *  @param string	$email		Raw email (currently doesn't support Unicode domains)
 	 *  @return string
 	 */
 	public static function semail( string $email ) : string {
@@ -3212,12 +3277,12 @@ final class Sanitize {
 	/**
 	 *  Prepend given prefix to URLs starting with '/'
 	 *  
-	 *  @param string	$url	Raw URL path
-	 *  @param string	$prefix	Prefix to prepend if $url starts with '/'
+	 *  @param string	$url		Raw URL path
+	 *  @param string	$prefix		Prefix to prepend if $url starts with '/'
 	 *  @return string
 	 */
-	public static function prepend_path( string $v, string $prefix ) : string {
-		$v	= \trim( $v, '"\'' );
+	public static function prepend_path( string $url, string $prefix ) : string {
+		$v	= \trim( $url, '"\'' );
 		return \preg_match( '/^\//', $v ) 
 			? static::url( $prefix . $v ) 
 			: static::url( $v );
@@ -3444,8 +3509,8 @@ final class Sanitize {
 	/**
 	 *  Sanitize DOMNode
 	 *  
-	 *  @param DOMNode	$node	Element to filter
-	 *  @param DOMNode	$parent	Parent element
+	 *  @param DOMNode	$node		Element to filter
+	 *  @param DOMNode	$parent		Parent element
 	 *  @return DOMNode
 	 */
 	public static function escape_node( \DOMNode $node, \DOMNode $parent ) : \DOMNode {
@@ -3574,26 +3639,29 @@ final class Sanitize {
  */
 final class Storage {
 	
+	const BASE_OPTIONS	= [
+		'write_depth'	=> 10,
+		'tmp_ext'	=> '.tmp',
+		'bkp_ext'	=> '.bkp',
+		'lock_type'	=> 'file',
+		'lock_tries'	=> 3,
+		'lock_wait'	=> 10,
+		'lock_stale'	=> 600,
+		'temp_stale'	=> 3600,
+		'writable'	=> [ 'cache', 'data', 'storage', 'uploads', 'media' ]
+	];
+	
 	/**
 	 *  Storage configuration settings helper
 	 *  
-	 *  @param array $new_options Override presets
+	 *  @param array	$new_options	Override presets
 	 *  @return array
 	 */
 	public static function options( ?array $new_options = null ) : array {
-		static $options	= [
-			'write_depth'	=> 10,
-			'tmp_ext'	=> '.tmp',
-			'bkp_ext'	=> '.bkp',
-			'lock_type'	=> 'file',
-			'lock_tries'	=> 3,
-			'lock_wait'	=> 10,
-			'lock_stale'	=> 600,
-			'temp_stale'	=> 3600,
-			'writable'	=> [ 'cache', 'data', 'storage', 'uploads', 'media' ]
-		];
+		static $options;
+	 	$options ??= static::BASE_OPTIONS;
 		
-		if( !empty( $new_options ) ) {
+		if ( !empty( $new_options ) ) {
 			$options = \array_replace_recursive( $options, $new_options );
 		}
 		
@@ -3612,7 +3680,7 @@ final class Storage {
 	/**
 	 *  File size helper
 	 *  
-	 *  @param string	$fpath	Location on disk
+	 *  @param string	$fpath		Location on disk
 	 *  @return int
 	 */
 	public static function file_size( string $fpath ) : int {
@@ -3625,7 +3693,7 @@ final class Storage {
 	/**
 	 *  Last modified time helper
 	 *  
-	 *  @param string	$fpath	Location on disk
+	 *  @param string	$fpath		Location on disk
 	 *  @return int
 	 */
 	public static function file_time( string $fpath ) : int {
@@ -3635,7 +3703,7 @@ final class Storage {
 	/**
 	 *  File mime-type detection helper
 	 *  
-	 *  @param string	$fpath	Fixed file path
+	 *  @param string	$fpath		Fixed file path
 	 *  @return string
 	 */
 	public static function file_mime( string $fpath ) : string {
@@ -3668,11 +3736,11 @@ final class Storage {
 	/**
 	 *  File opening helper
 	 *  
-	 *  @param string	$fpath	Location on disk
-	 *  @param string	$mode	File opening mode
-	 *  @return resource
+	 *  @param string	$fpath		Location on disk
+	 *  @param string	$mode		File opening mode
+	 *  @return mixed
 	 */
-	public static function file_open( string $fpath, string $mode = 'rb' ) : \resource {
+	public static function file_open( string $fpath, string $mode = 'rb' ) {
 		$mode		= Sanitize::normalize_fmode( $mode );
 		if ( empty( $mode ) )  {
 			throw new 
@@ -3692,8 +3760,8 @@ final class Storage {
 	/**
 	 *  Generate an in-memory file hash
 	 *  
-	 *  @param string $fpath	Location on disk
-	 *  @return mixed		String hash on success or false
+	 *  @param string	$fpath		Location on disk
+	 *  @return mixed 			String hash on success or false
 	 */
 	public static function file_hash( string $fpath ) : string|false {
 		if ( !\is_readable( $fpath ) ) { return false; }
@@ -3759,7 +3827,7 @@ final class Storage {
 	 *  
 	 *  @param mixed	$handle		File handle
 	 *  @param int		$tries		Number of attempts
-	 *  @return bool			True on success
+	 *  @return bool 			True on success
 	 */
 	public static function filetype_lock( &$handle, int $tries = 3 ) : bool {
 		$locked	= false;
@@ -3845,7 +3913,7 @@ final class Storage {
 	 *  Check wait time before lock timeout
 	 *  
 	 *  @param string	$lock_file	File lock path
-	 *  @param int		$start Time	start in seconds
+	 *  @param int		$start		Time start in seconds
 	 *  @param int		$max_wait	Maximum wait time in seconds before timing out
 	 *  @return bool
 	 */
@@ -3863,11 +3931,11 @@ final class Storage {
 	/**
 	 *  Obtain file lock (directory of filetype) with a given access mode
 	 *  
-	 *  @param string 	$lock_file	File lock path
+	 *  @param string	$lock_file	File lock path
 	 *  @param string	$mode		File open mode
 	 *  @return mixed
 	 */
-	public static function lock_file( string $lock_file, string $mode ) : false|\resource {
+	public static function lock_file( string $lock_file, string $mode ) : mixed {
 		$options	= static::options();
 		$tries		= $options['lock_tries'];
 		$type		= $options['lock_type'];
@@ -3909,7 +3977,7 @@ final class Storage {
 	 *  @param string	$start		Starting path. Stops if this is already writable
 	 *  @param string|array	$target		List of directory names
 	 *  @param int		$max_depth	Maximum traversal depth
-	 *  @return string|null			Found writable or defaults to system temp dir
+	 *  @return string|null 		Found writable or defaults to system temp dir
 	 */
 	public static function find_writable(
 		string		$start, 
@@ -3974,10 +4042,17 @@ final class Storage {
 			return $storage_dir;
 		}
 		
+		// Try enviornment for writable directory
 		$env_storage	= \getenv( 'STORAGE_DIR' );
 		$storage	= ( $env_storage && \is_writable( $env_storage ) )
 			? $env_storage
-			: static::find_writable( Environment::root_dir(), $dirs );
+			: null;
+		
+		// Search up from current directory for a writable folder
+		// Default behavior is not to do this
+		if ( empty( $storage ) && Environment::get_constant( 'SEARCH_WRITABLE', false ) ) {
+			$storage = static::find_writable( __DIR__, $dirs );
+		}
 		
 		if ( empty( $storage ) ) {
 			$dlist	= \implode( ', ', $dirs );
@@ -3990,7 +4065,7 @@ final class Storage {
 			\RuntimeException( 'Unable to discover storage directory' );
 		}
 		
-		$storage_dir	= \rtrim( $storage, '\\/' ) . \DIRECTORY_SEPARATOR;
+		$storage_dir	= Environment::normalize_path( $storage );
 		static::options( [ 'storage_dir' => $storage_dir ] );
 		return $storage_dir;
 	}
@@ -3998,8 +4073,8 @@ final class Storage {
 	/**
 	 *  Create a backup file name of given file
 	 *  
-	 *  @param string	$name	Target file name
-	 *  @return string		Backup file path
+	 *  @param string	$name		Target file name
+	 *  @return string			Backup file path
 	 */
 	public static function backup_path( string $name ) : string {
 		$ext	= static::options()['bkp_ext'] ?? '.bkp';
@@ -4017,7 +4092,7 @@ final class Storage {
 	/**
 	 *  Clean any temporary files in storage location
 	 *  
-	 *  @param string	$path	Sub path in base storage location
+	 *  @param string	$path		Sub path in base storage location
 	 */
 	public static function temp_cleanup( string $path ) : void {
 		static $cleanup	= [];
@@ -4048,10 +4123,10 @@ final class Storage {
 	/**
 	 *  Append data to given file with optional lock
 	 *  
-	 *  @param string	$path	Writable file location
-	 *  @param string	$data	New data to append
-	 *  @param string	$block	Obtain lock, if true
-	 *  @return bool		True on success
+	 *  @param string	$path		Writable file location
+	 *  @param string	$data		New data to append
+	 *  @param bool		$block		Obtain lock, if true
+	 *  @return bool 			True on success
 	 */
 	public static function append( string $path, string $data, bool $block = false ) : bool {
 		$id	= static::get_id();
@@ -4084,9 +4159,9 @@ final class Storage {
 	/**
 	 *  Write new data to file with lock
 	 *  
-	 *  @param string	$path	Writable file location
-	 *  @param string	$data	New data to write
-	 *  @return bool		True on success
+	 *  @param string	$path		Writable file location
+	 *  @param string	$data		New data to write
+	 *  @return bool 			True on success
 	 */
 	public static function write_file( string $path, string $data ) : bool {
 		// Unique lock signature
@@ -4191,7 +4266,8 @@ final class Storage {
 	/**
 	 *  Rename if a file by that name already exists in destination
 	 *  
-	 *  @param string	$path	Original file name
+	 *  @param string	$path		Original file name
+	 *  @return string
 	 */
 	public static function dup_rename( string $path ) : string {
 		$info	= \pathinfo( $path );
@@ -4237,7 +4313,7 @@ final class Storage {
 	 *  Get iterator to a list of files from given base diretory 
 	 * 
 	 *  @param string	$base		Root path to files
-	 *  @return mixed
+	 *  @return \RecursiveIteratorIterator|null
 	 */
 	public static function files_as_iterator( string $base ) : \RecursiveIteratorIterator|null {
 		$base		= \rtrim( $base,  '/\\' );
@@ -4269,12 +4345,12 @@ final class Storage {
 final class Logger extends Instance {
 	
 	/**
-	 *  @var array<file:string, message:string>	Message and file pairs
+	 *  @var array{file:string, message:string} Message and file pairs
 	 */
 	private array $cache	= [];
 	
 	/**
-	 *  @var array<string, int>				Log level proiority
+	 *  @var array<string, int> Log level proiority
 	 */
 	private array $priority	= [ 
 		'DEBUG'		=> 0, 
@@ -4287,10 +4363,10 @@ final class Logger extends Instance {
 	/**
 	 *  Logging constructor
 	 *  
-	 *  @param int		$max_retention	Days to retain archived logs
-	 *  @param int		$max_size	Maximum file size before rollover
-	 *  @param string	$default_level	Default logging level, 'INFO' fallback
-	 *  @param string	$default_log	Base log file name, defaults to 'messages.log'
+	 *  @param int		$max_retention		Days to retain archived logs
+	 *  @param int		$max_size		Maximum file size before rollover
+	 *  @param string	$default_level		Default logging level, 'INFO' fallback
+	 *  @param string	$default_log		Base log file name, defaults to 'messages.log'
 	 */
 	public function __construct( 
 		public readonly int	$max_retention, 
@@ -4306,26 +4382,10 @@ final class Logger extends Instance {
 		?string	$default_log	= null
 	) : static {
 		static $vars		= [];
-		$max_retention		??= 
-		\defined( 'LOG_MAX_RETENTION' ) 
-			? ( int ) \constant( 'LOG_MAX_RETENTION' ) 
-			: 7;
-		
-		$max_size		??= 
-		\defined( 'LOG_MAX_SIZE' ) 
-			? ( int ) \constant( 'LOG_MAX_SIZE' )
-			: 5242880;
-		
-		$default_level		??= 
-		\defined( 'LOG_LEVEL' )
-			? \constant( 'LOG_LEVEL' )
-			: 'INFO';
-		
-		$default_log		??= 
-		\defined( 'LOG_FILE' ) 
-			? \constant( 'LOG_FILE' )
-			: 'messages.log';
-		
+		$max_retention		??= ( int ) Environment::get_constant( 'LOG_MAX_RETENTION', 7 );
+		$max_size		??= ( int ) Environment::get_constant( 'LOG_MAX_SIZE', 5242880 );
+		$default_level		??= Environment::get_constant( 'LOG_LEVEL', 'INFO' );
+		$default_log		??= Environment::get_constant( 'LOG_FILE', 'messages.log' );
 		$params	= [ 
 			$max_retention,
 			$max_size,
@@ -4353,7 +4413,7 @@ final class Logger extends Instance {
 	/**
 	 *  Set or get default logging level threshold for detail
 	 *  
-	 *  @param string	$level	Logging level
+	 *  @param string	$level		Logging level
 	 *  @return mixed
 	 */
 	private function check_level( string $level ) : ?string {
@@ -4397,8 +4457,8 @@ final class Logger extends Instance {
 	 *  @param string	$log_file	Base log file, rotated
 	 */
 	private function cleanup( string $log_file ) : void {
-		// Retention not defined? Skip deleting old files
-		if ( !\defined( 'LOG_MAX_RETENTION' ) ) { return; }
+		// Retention defined, but zero? Skip deleting old files
+		if ( empty( $this->max_retention ) ) { return; }
 		
 		$files		= \glob( $log_file . '.*.log' );
 		if ( !$files ) { return; }
@@ -4522,7 +4582,7 @@ final class Logger extends Instance {
 	/**
 	 *  Format message context to usable string
 	 *  
-	 *  @param string|array		$context	Message payload
+	 *  @param string|array	$context	Message payload
 	 */
 	private function format_context( string|array $context ) : string {
 		if ( !\is_array( $context ) ) { return $context; }
@@ -4556,9 +4616,9 @@ final class Logger extends Instance {
 	/**
 	 *  Main log message handler
 	 *  
-	 *  @param array|string		$context	Logging context detail
-	 *  @param string		$level		Logging level
-	 *  @param string		$file		Optional log file location, defaults to log_file()
+	 *  @param array|string	$context	Logging context detail
+	 *  @param string	$level		Logging level
+	 *  @param string	$file		Optional log file location, defaults to log_file()
 	 */
 	private function message(
 		string|array	$context,
@@ -4574,18 +4634,42 @@ final class Logger extends Instance {
 		$this->write( [ $this->file_log( $file ), $fields, $entry ] );
 	}
 	
+	/**
+	 *  Generic information message
+	 *  
+	 *  @param string|array	$context	Info message context
+	 *  @param string	$file		Optinoal file name
+	 */
 	public function info( string|array $context, ?string $file = null ) : void {
 		$this->message( $context, 'INFO', $file );
 	}
 	
+	/**
+	 *  Application-level warning
+	 * 
+	 *  @param string|array	$context	Warn message context
+	 *  @param string	$file		Optinoal file name
+	 */
 	public function warn( string|array $context, ?string $file = null ) : void {
 		$this->message( $context, 'WARN', $file );
 	}
 	
+	/**
+	 *  Halting error
+	 *  
+	 *  @param string|array	$context	Error message context
+	 *  @param string	$file		Optinoal file name
+	 */
 	public function error( string|array $context, ?string $file = null ) : void {
 		$this->message( $context, 'ERROR', $file );
 	}
-
+	
+	/**
+	 *  Status update for runtime analysis
+	 *  
+	 *  @param string|array	$context	Debug message context
+	 *  @param string	$file		Optinoal file name
+	 */
 	public function debug( string|array $context, ?string $file = null ) : void {
 		$this->message( $context, 'DEBUG', $file );
 	}
@@ -4593,9 +4677,9 @@ final class Logger extends Instance {
 	/**
 	 *  Format web message log
 	 *  
-	 *  @param int			$code		HTTP Status code
-	 *  @param string|array		$context	Logging context detail
-	 *  @param Request		$request	Current page request
+	 *  @param int		$code		HTTP Status code
+	 *  @param string|array	$context	Logging context detail
+	 *  @param Request	$request	Current page request
 	 */
 	public function web( 
 		int		$code, 
@@ -4606,15 +4690,12 @@ final class Logger extends Instance {
 		"date, time, sc-status, c-host, s-ip, cs-method, cs-useragent, cs-uri, sc-comment\n";
 		
 		static $store;
-		$store	??= 
-		\defined( 'WEB_LOG_FILE' ) 
-			? ( string ) \constant( 'WEB_LOG_FILE' )
-			: 'visitors.log';
+		$store	??= Environment::get_constant( 'WEB_LOG_FILE', 'visitors.log' );
 		
 		$msg	= $this->format_context( $context );
 		$ua	= Sanitize::spaces( $request->headers_raw['USER_AGENT'] ?? 'unknown' );
 		$uri	= Sanitize::spaces( '' === $request->uri ? 'unknown' : $request->uri );
-		$host	= Sanitize::spaces( '' === $request->host ? 'unknown' : $request->host );
+		$host	= Sanitize::spaces( '' === $request->host_raw ? 'unknown' : $request->host_raw );
 		$me	= $request->method;
 		$ip	= $request->ip;
 		
@@ -6231,22 +6312,22 @@ class Info {
 	 *  @param string	$author		Creator information or copyright
 	 *  @param string	$version	Notation compatible with PHP's version_compare()
 	 *  @param string	$description	Detailed information on what this does
-	 *  @param string	$licence	MIT, BSD, ISC, GPL etc...
+	 *  @param string	$license	MIT, BSD, ISC, GPL etc...
 	 *  @param string	$category	What type of 'thing' this is: plugins, modules, themes etc...
 	 *  @param string	$website	Author homepage
 	 *  @param string	$update_url	Auto-update checking URL (future use)
 	 *  @param array	$fields		Custom information E.G. asset_dir, data_dir etc...
 	 */
 	public function __construct(
-		public readonly	?string	$name		= null,
-		public readonly	?string	$author		= null,
-		public readonly	?string	$version	= null,
-		public readonly	?string	$description	= null,
-		public readonly	?string	$license	= null,
-		public readonly	?string	$category	= null,
-		public readonly	?string	$website	= null,
-		public readonly	?string	$update_url	= null,
-		public readonly	?array	$fields		= []
+		public readonly	?string		$name		= null,
+		public readonly	?string		$author		= null,
+		public readonly	?string		$version	= null,
+		public readonly	?string		$description	= null,
+		public readonly	?string		$license	= null,
+		public readonly	?string		$category	= null,
+		public readonly	?string		$website	= null,
+		public readonly	?string		$update_url	= null,
+		public readonly	?array		$fields		= []
 	) {}
 }
 
@@ -6267,7 +6348,7 @@ final class Finder {
 	 */
 	private static function base_valid( string $path ) : bool {
 		static $root;
-		$root	??= @\realpath( PATH );
+		$root	??= @\realpath( Environment::root_dir() );
 		
 		$path	= Sanitize::path_traversal( $path );
 		
@@ -6479,12 +6560,12 @@ class HookResult {
 	/**
 	 *  @var array Partial, appended, HTML content
 	 */
-	private array $fragments	= [];
+	private array	$fragments	= [];
 	
 	/**
 	 *  @var array Hook section HTML blocks
 	 */
-	private array $blocks		= [];
+	private array	$blocks		= [];
 	
 	/**
 	 *  Hook output result
@@ -6511,7 +6592,8 @@ class HookResult {
 	 */
 	public function render_in_place( ?Template $engine = null ) : self {
 		if ( null === $this->template ) { return $this; }
-		$engine ??= Container::instance()->get( Template::class );
+		$engine		??= 
+		Container::instance()->get( Template::class );
 		
 		$this->html	= 
 		$engine->render( $this->template, $this->data );
@@ -6596,7 +6678,7 @@ class HookResult {
 	/**
 	 *  Add metadata to result context
 	 *  
-	 *  @param array	$meta	Execution detail during hook run
+	 *  @param array	$meta		Execution detail during hook run
 	 *  @return self
 	 */
 	public function add_meta( array $meta ) : self {
@@ -6679,7 +6761,7 @@ class HookHandler {
 	 *  @param string	$name		Event name in full string or partial event.*
 	 *  @param object	$instance	Handler class instance
 	 *  @param string	$method		Callable handler
-	 *  @param int		$prority	Hook execution priority, defaults to 0
+	 *  @param int		$priority	Hook execution priority, defaults to 0
 	 */
 	public function __construct(
 		public readonly	string	$name,
@@ -6691,8 +6773,8 @@ class HookHandler {
 	/**
 	 *  Hook execution
 	 *  
-	 *  @param string	$event	Hook name (grouped or single)
-	 *  @param array	$args	Singular execution arguments for this hook
+	 *  @param string	$event		Hook name (grouped or single)
+	 *  @param array	$args		Singular execution arguments for this hook
 	 */
 	public function call( string $event, HookResult $result, array $args ) : HookResult {
 		return $this->instance->{$this->method}( $event, $result, $args );
@@ -6725,6 +6807,8 @@ class HookRegistry {
 	
 	/**
 	 *  Search hooks by full or partial name
+	 *  
+	 *  @return array
 	 */
 	public function get( string $name ) : array {
 		$name	= \strtolower( $name );
@@ -6803,6 +6887,8 @@ class HookRegistry {
 	
 	/**
 	 *  Get execution result
+	 *  
+	 *  @return mixed
 	 */
 	public function values( string $name ) : mixed {
 		return $this->output[ \strtolower( $name ) ] ?? [];
