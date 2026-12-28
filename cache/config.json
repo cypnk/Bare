@@ -812,59 +812,332 @@
 	"http_status": {
 		"200": { 
 			"status"	: "OK",
-			"verbs"		: [ "*" ] 
+			"category"	: "success",
+			"verbs"		: [ "*" ],
+			"headers"	: [],
+			"body"		: true
 		},
 		"201": { 
 			"status"	: "Created",
-			"verbs"		: [ "post", "put", "patch" ]
+			"category"	: "success",
+			"verbs"		: [ "post", "put", "patch" ],
+			"headers"	: [ "Location" ],
+			"body"		: true
+		},
+		"202": { 
+			"status"	: "Accepted",
+			"category"	: "success",
+			"verbs"		: [ "post", "put", "patch", "delete" ],
+			"headers"	: [],
+			"body"		: true
+		},
+		"203": { 
+			"status"	: "Non-Authoritative Information",
+			"category"	: "success",
+			"verbs"		: [ "head", "get" ],
+			"headers"	: [],
+			"body"		: true
 		},
 		"204": { 
 			"status"	: "No Content",
-			"verbs"		: [ "delete", "put", "patch" ]
+			"category"	: "success",
+			"verbs"		: [ "delete", "put", "patch" ],
+			"headers"	: [ "Content-Length" ],
+			"body"		: false
+		},
+		"205": { 
+			"status"	: "Reset Content",
+			"category"	: "success",
+			"verbs"		: [ "delete", "put", "patch" ],
+			"headers"	: [ "Content-Length" ],
+			"body"		: false
+		},
+		"206": { 
+			"status"	: "Partial Content",
+			"category"	: "success",
+			"verbs"		: [ "head", "get" ],
+			"headers"	: [ "Content-Length" ],
+			"body"		: false
+		},
+		"300": { 
+			"status"	: "Multiple Choices",
+			"category"	: "redirect",
+			"verbs"		: [ "head", "get" ],
+			"headers"	: [ "Location" ],
+			"body"		: true
 		},
 		"301": { 
 			"status"	: "Moved Permanently",
-			"verbs"		: [ "head", "get" ]
+			"category"	: "redirect",
+			"verbs"		: [ "head", "get" ],
+			"headers"	: [ "Location" ],
+			"body"		: true
 		},
 		"302": { 
 			"status"	: "Found",
-			"verbs"		: [ "head", "get" ]
+			"category"	: "redirect",
+			"verbs"		: [ "head", "get", "post" ],
+			"headers"	: [ "Location" ],
+			"body"		: true
+		},
+		"303": { 
+			"status"	: "See Other",
+			"category"	: "redirect",
+			"verbs"		: [ "head", "get", "post", "put", "patch", "delete" ],
+			"headers"	: [ "Location" ],
+			"body"		: true
+		},
+		"304": { 
+			"status"	: "Not Modified",
+			"category"	: "redirect",
+			"verbs"		: [ "head", "get" ],
+			"headers"	: [ "Location" ],
+			"body"		: false
 		},
 		"307": { 
 			"status"	: "Temporary Redirect",
-			"verbs"		: [ "head", "get", "post", "put", "delete" ]
+			"category"	: "redirect",
+			"verbs"		: [ "*" ],
+			"headers"	: [ "Location" ],
+			"body"		: true
 		},
 		"308": { 
 			"status"	: "Permanent Redirect",
-			"verbs"		: [ "head", "get", "post", "put", "delete" ]
+			"category"	: "redirect",
+			"verbs"		: [ "*" ],
+			"headers"	: [ "Location" ],
+			"body"		: true
 		},
 		"400": { 
 			"status"	: "Bad Request",
-			"verbs"		: [ "*" ]
+			"category"	: "client_error",
+			"verbs"		: [ "*" ],
+			"headers"	: [],
+			"body"		: true
 		},
 		"401": {
 			"status"	: "Unauthorized",
-			"verbs"		: [ "*" ]
+			"category"	: "client_error",
+			"verbs"		: [ "*" ],
+			"headers"	: [ "WWW-Authenticate" ],
+			"body"		: true
 		},
 		"403": { 
 			"status"	: "Forbidden",
-			"verbs"		: [ "*" ]
+			"category"	: "client_error",
+			"verbs"		: [ "*" ],
+			"headers"	: [],
+			"body"		: true
 		},
 		"404": { 
 			"status"	: "Not Found",
-			"verbs"		: [ "*" ]
+			"category"	: "client_error",
+			"verbs"		: [ "*" ],
+			"headers"	: [],
+			"body"		: true
 		},
 		"405": {
 			"status"	: "Method Not Allowed",
-			"verbs"		: [ "*" ]
+			"category"	: "client_error",
+			"verbs"		: [ "*" ],
+			"headers"	: [ "Allow" ],
+			"body"		: true
 		},
 		"406": {
 			"status"	: "Not Acceptable",
-			"verbs"		: [ "*" ]
+			"category"	: "client_error",
+			"verbs"		: [ "*" ],
+			"headers"	: [],
+			"body"		: true
+		},
+		"408": {
+			"status"	: "Request Timeout",
+			"category"	: "client_error",
+			"verbs"		: [ "*" ],
+			"headers"	: [],
+			"body"		: true
+		},
+		"409": {
+			"status"	: "Conflict",
+			"category"	: "client_error",
+			"verbs"		: [ "post", "put", "patch", "delete" ],
+			"headers"	: [],
+			"body"		: true
+		},
+		"410": {
+			"status"	: "Gone",
+			"category"	: "client_error",
+			"verbs"		: [ "head", "get" ,
+			"headers"	: [],
+			"body"		: true
+		},
+		"411": {
+			"status"	: "Length Required",
+			"category"	: "client_error",
+			"verbs"		: [ "post", "put", "patch" ],
+			"headers"	: [],
+			"body"		: true
+		},
+		"412": {
+			"status"	: "Precondition Failed",
+			"category"	: "client_error",
+			"verbs"		: [ "head", "get", "post", "put", "patch" ],
+			"headers"	: [],
+			"body"		: true
+		},
+		"413": {
+			"status"	: "Content Too Large",
+			"category"	: "client_error",
+			"verbs"		: [ "post", "put", "patch" ],
+			"headers"	: [ "Retry-After" ],
+			"body"		: true
+		},
+		"414": {
+			"status"	: "URI Too Long",
+			"category"	: "client_error",
+			"verbs"		: [ "*" ],
+			"headers"	: [],
+			"body"		: true
+		},
+		"415": {
+			"status"	: "Unsupported Media Type",
+			"category"	: "client_error",
+			"verbs"		: [ "post", "put", "patch" ],
+			"headers"	: [],
+			"body"		: true
+		},
+		"416": {
+			"status"	: "Range Not Satisfiable",
+			"category"	: "client_error",
+			"verbs"		: [ "get" ],
+			"headers"	: [ "Content-Range" ],
+			"body"		: true
+		},
+		"417": {
+			"status"	: "Expectation Failed",
+			"category"	: "client_error",
+			"verbs"		: [ "*" ],
+			"headers"	: [],
+			"body"		: true
+		},
+		"418": {
+			"status"	: "I'm a Teapot",
+			"category"	: "client_error",
+			"verbs"		: [ "*" ],
+			"headers"	: [],
+			"body"		: true
+		},
+		"421": {
+			"status"	: "Misdirected Request",
+			"category"	: "client_error",
+			"verbs"		: [ "*" ],
+			"headers"	: [],
+			"body"		: true
+		},
+		"422": {
+			"status"	: "Unprocessable Content",
+			"category"	: "client_error",
+			"verbs"		: [ "post", "put", "patch" ],
+			"headers"	: [],
+			"body"		: true
+		},
+		"423": {
+			"status"	: "Locked",
+			"category"	: "client_error",
+			"verbs"		: [ "get", "post", "put", "patch", "delete" ],
+			"headers"	: [],
+			"body"		: true
+		},
+		"424": {
+			"status"	: "Failed Dependency",
+			"category"	: "client_error",
+			"verbs"		: [ "post", "put", "patch", "delete" ],
+			"headers"	: [],
+			"body"		: true
+		},
+		"425": {
+			"status"	: "Too Early",
+			"category"	: "client_error",
+			"verbs"		: [ "*" ],
+			"headers"	: [],
+			"body"		: true
+		},
+		"426": {
+			"status"	: "Upgrade Required",
+			"category"	: "client_error",
+			"verbs"		: [ "*" ],
+			"headers"	: [ "Upgrade" ],
+			"body"		: true
+		},
+		"428": {
+			"status"	: "Precondition Required",
+			"category"	: "client_error",
+			"verbs"		: [ "post", "put", "patch", "delete" ],
+			"headers"	: [],
+			"body"		: true
+		},
+		"429": {
+			"status"	: "Too Many Requests",
+			"category"	: "client_error",
+			"verbs"		: [ "*" ],
+			"headers"	: [ "Retry-After" ],
+			"body"		: true
+		},
+		"431": {
+			"status"	: "Request Header Fields Too Large",
+			"category"	: "client_error",
+			"verbs"		: [ "*" ],
+			"headers"	: [],
+			"body"		: true
+		},
+		"451": {
+			"status"	: "Unavailable For Legal Reasons",
+			"category"	: "client_error",
+			"verbs"		: [ "*" ],
+			"headers"	: [ "Link" ],
+			"body"		: true
 		},
 		"500": {
 			"status"	: "Internal Server Error",
-			"verbs"		: [ "*" ]
+			"category"	: "server_error",
+			"verbs"		: [ "*" ],
+			"headers"	: [],
+			"body"		: true
+		},
+		"501": {
+			"status"	: "Not Implemented",
+			"category"	: "server_error",
+			"verbs"		: [ "*" ],
+			"headers"	: [],
+			"body"		: true
+		},
+		"502": {
+			"status"	: "Bad Gateway",
+			"category"	: "server_error",
+			"verbs"		: [ "*" ],
+			"headers"	: [],
+			"body"		: true
+		},
+		"503": {
+			"status"	: "Service Unavailable",
+			"category"	: "server_error",
+			"verbs"		: [ "*" ],
+			"headers"	: [ "Retry-After" ],
+			"body"		: true
+		},
+		"504": {
+			"status"	: "Gateway Timeout",
+			"category"	: "server_error",
+			"verbs"		: [ "*" ],
+			"headers"	: [],
+			"body"		: true
+		},
+		"507": {
+			"status"	: "Insufficient Storage",
+			"category"	: "server_error",
+			"verbs"		: [ "*" ],
+			"headers"	: [],
+			"body"		: true
 		}
 	},
 
