@@ -4835,43 +4835,9 @@ final class Request {
 class Response extends Instance {
 	
 	/**
-	 *  Currently supported responses
-	 *  TODO: Get this from config.json
+	 *  @var array HTTP status codes and related metatdata
 	 */
-	private const array STATUS_REASONS = [
-		200 => 'OK',
-		201 => 'Created',
-		202 => 'Accepted',
-		204 => 'No Content',
-		205 => 'Reset Content',
-		206 => 'Partial Content',
-		
-		301 => 'Moved Permanently',
-		302 => 'Found',
-		303 => 'See Other',
-		304 => 'Not Modified',
-		
-		400 => 'Bad Request',
-		401 => 'Unauthorized',
-		403 => 'Forbidden',
-		404 => 'Not Found',
-		405 => 'Method Not Allowed',
-		409 => 'Conflict',
-		410 => 'Gone',
-		413 => 'Content Too Large',
-		414 => 'URI Too Long',
-		415 => 'Unsupported Media Type',
-		416 => 'Range Not Satisfiable',
-		422 => 'Unprocessable Content',
-		429 => 'Too Many Requests',
-		
-		500 => 'Internal Server Error',
-		501 => 'Not Implemented',
-		502 => 'Bad Gateway',
-		503 => 'Service Unavailable',
-		504 => 'Gateway Timeout',
-		507 => 'Insufficient Storage'
-	];
+	private array $statuses;
 	
 	/**
 	 *  Supported HTTP methods
@@ -4923,12 +4889,57 @@ class Response extends Instance {
 	}
 	
 	/**
+	 *  Quick exit response
+	 */
+	public function check_finish() : void {
+		if ( $this->code > 204 ) { exit(); }
+	}
+	
+	public function should_terminate() : bool {
+		return $this->code >= 300;
+	}
+	
+	/**
+	 *  Get configured HTTP status metadata
+	 *  
+	 *  @return array
+	 */
+	private function status_info() : array {
+		$this->statuses ??= 
+		$this->config->setting( 'http_status', [], 'array' );
+		
+		$info = $this->statuses[$this->code] ?? null;
+		if ( 
+			!\is_array( $info )		||
+			!isset( $info['status'] )	||
+			!isset( $info['category'] )	||
+			!isset( $info['body'] )
+		) {
+			throw new 
+			\InvalidArgumentException( "Unsupported HTTP status code: {$this->code}" );
+		}
+		return $info;
+	}
+	
+	/**
+	 *  Get individual status metadata
+	 *  
+	 *  @param string	$key		HTTP status meta label
+	 *  @return mixed
+	 */
+	public function status_meta( ?string $key = null ) : mixed {
+		$info = $this->status_info();
+		return null === $key ? $info : ( $info[$key] ?? null );
+	}
+	
+	/**
 	 *  Helper to generate header with protocol and message
 	 *  
 	 *  @param array	$allow		Optional allow header values
 	 */
 	public function status( ?array $allow = null ) : void {
-		$msg	= static::STATUS_REASONS[$this->code] ?? null;
+		$info	= $this->status_info();
+		$msg	= $info['status'];
 		if ( $this->code < 100 || $this->code > 599 || null === $msg ) {
 			throw new 
 			\InvalidArgumentException( "Code {$this->code} unsupported" );
@@ -4945,17 +4956,6 @@ class Response extends Instance {
 			) );
 			$this->headers['Allow'] = $vals;
 		}
-	}
-	
-	/**
-	 *  Quick exit response
-	 */
-	public function check_finish() : void {
-		if ( $this->code > 204 ) { exit(); }
-	}
-	
-	public function should_terminate() : bool {
-		return $this->code >= 300;
 	}
 	
 	private function validate_header( mixed $key, mixed $value ) : void {
@@ -4994,7 +4994,7 @@ class Response extends Instance {
 		$ttl	= \max( 0, $ttl );
 		
 		$this->headers['Cache-Control']	= 
-			( $public ? 'public' : 'private' ) . "max-age={$ttl}";
+			( $public ? 'public' : 'private' ) . "; max-age={$ttl}";
 		$this->headers['Expires']	= 
 			\gmdate( 'D, d M Y H:i:s', time() + $ttl ) . ' GMT';
 	}
@@ -5015,6 +5015,13 @@ class Response extends Instance {
 			}
 			if ( 0 === \strcasecmp( $key, 'location' ) ) {
 				$lo_sent = true;
+			}
+			
+			// Scrub duplicates
+			foreach ( \array_keys( $this->headers ) as $existing ) {
+				if ( 0 === \strcasecmp( $existing, $key ) ) {
+					unset( $this->headers[$existing] );
+				}
 			}
 			
 			$this->headers[$key]	= $value;
@@ -5085,6 +5092,8 @@ class Response extends Instance {
 		$this->scrub();
 		$this->status( $allow );
 		foreach ( $this->headers as $key => $value ) {
+			if ( 0 === \strcasecmp( $key, 'Status' ) ) { continue; }
+			
 			\header( "{$key}: {$value}" );
 		}
 	}
@@ -5102,10 +5111,20 @@ class Response extends Instance {
 		$ignore		= true;
 	}
 	
+	protected function allows_body() : bool {
+		if ( 
+			!$this->status_meta( 'body' ) || 
+			'head' === $this->request->method
+		) {  return false; }
+		
+		return true;
+	}
+	
 	/**
 	 *  Emit content, if any
 	 */
 	protected function emit_body() : void {
+		if ( !$this->allows_body() ) { return; }
 		if ( null !== $this->body && '' !== $this->body ) { echo $this->body; }
 	}
 	
@@ -5117,7 +5136,6 @@ class Response extends Instance {
 		
 		// Emit body, if present
 		$this->emit_body();
-		$this->flush_buffers( true );
 		exit(); 
 	}
 }
